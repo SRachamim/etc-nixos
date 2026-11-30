@@ -40,7 +40,7 @@ Tool classes (the `matcher` of the tool events):
 | `read` | `Read\|Grep\|Glob` | `Read\|Grep` | `read_file\|read_many_files\|glob\|grep_search\|list_directory` | `view_file\|list_dir\|grep_search\|find_by_name` | -- (reads go through the shell) |
 | `mcp` | `mcp__.*` | `MCP:.*` | `mcp_.*` | `mcp_.*` | `mcp__.*` |
 
-Shared runtime contract: stdin is the agent's own event JSON (`AGENT_HOOK_AGENT` names the agent), and exit 2 with a reason on stderr blocks the action. On exit 0 with empty stdout, the wrapper prints the agent's "allow" payload (`{"permission":"allow"}` for Cursor's `preToolUse`, `{"decision":"allow"}` for Antigravity's `PreToolUse`, `{}` otherwise).
+Shared runtime contract: stdin is the agent's own event JSON (`AGENT_HOOK_AGENT` names the agent), and exit 2 with a reason on stderr blocks the action. On exit 0 with empty stdout, the wrapper prints the agent's "allow" payload (`{"permission":"allow"}` for Cursor's `preToolUse`, `{"decision":"allow"}` for Antigravity's `PreToolUse`, `{}` otherwise). Non-empty stdout passes through unchanged, so a hook can return an agent-specific payload, such as Claude's `hookSpecificOutput.sessionTitle` from `UserPromptSubmit` or `SessionStart`, after checking `AGENT_HOOK_AGENT`.
 
 ## Code intelligence and plugins
 

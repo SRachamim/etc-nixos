@@ -37,6 +37,12 @@ Each hook is a directory `<name>/` containing:
     agent's own "allow" payload.
   - Exit 2 with a reason on stderr to block the action. All five agents
     share this contract.
+  - Exit 0 with output to return an agent-specific payload. The wrapper
+    passes it through unchanged, so check `AGENT_HOOK_AGENT` and print
+    only for the agents that understand it. For example,
+    `name-review-session` prints Claude's
+    `hookSpecificOutput.sessionTitle`, which only Claude's
+    `UserPromptSubmit` and `SessionStart` hooks accept.
 
 ## Deployment
 

@@ -1,0 +1,6 @@
+{
+  "description": "Title a /review-pr-g session review-<work item id>",
+  "event": "promptSubmit",
+  "packages": ["jq", "curl"],
+  "fallback": "When running review-pr-g, rename the conversation to `review-<work item id>` (the PR's first linked work item, else `review-pr-<PR id>`) if you can rename conversations."
+}

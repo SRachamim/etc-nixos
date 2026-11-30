@@ -20,6 +20,10 @@ Some repositories require reviewing only a subset of changed files. When the PR 
 
 **Only files present in the PR's git diff are in scope for review.** Do not treat open editor tabs, recently viewed files, IDE-attached context, or any other workspace state as part of the PR. The git commands in step 2 are the sole authority on which files and commits belong to the PR.
 
+## Conversation title
+
+The conversation is titled `review-<work item id>`, per the Workflow titles section of the **conversation-naming-g** skill. In Claude Code the `name-review-session` hook sets it when the prompt passes a PR ID or URL. When the PR comes from a Slack message or the branch, or the agent has no such hook, rename the conversation after step 2 if the agent can; otherwise skip.
+
 ## Slack reaction signals
 
 When the PR was resolved from a Slack message, react to signal the review has started. This reaction appears as the user's own (the Slack token is a user token) and requires no additional approval -- the user opted in by invoking the workflow with a Slack link.

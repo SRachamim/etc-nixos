@@ -70,7 +70,7 @@ header() {
         if (followed[NR]) printf " followed up %d", followed[NR]
         if (last_launchd) {
           left = last_launchd + interval - now
-          printf " · next %s", left > 0 ? "in " dur(left) : "due"
+          printf " · next %s", (left > 0 ? "in " dur(left) : "due")
         }
       }
       function dur(s) { return s < 3600 ? int(s / 60) "m" : int(s / 3600) "h" sprintf("%02d", int(s % 3600 / 60)) "m" }
@@ -82,8 +82,8 @@ header() {
   local open
   open=$(tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -c '^feature-' || true)
   printf ' · %s/%s windows\n' "$open" "$REVIEW_INBOX_MAX_OPEN"
-  printf '\033[2m%-11s  %-6s  %-48s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
-    OPENED PR TITLE "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
+  printf '\033[2m%-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
+    OPENED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
 }
 
 # Internal: one PR's JSON (for PRs review-inbox opened but ADO's reviewer
@@ -94,7 +94,7 @@ pr_json() { ado "https://dev.azure.com/$org/_apis/git/pullrequests/$1?api-versio
 pr_workitems() {
   local ids
   ids=$(ado "https://dev.azure.com/$org/$project/_apis/git/repositories/$1/pullRequests/$2/workitems?api-version=7.1" |
-    jq -r '[.value[].id] | join(",")') || ids=""
+    jq -r '[.value[].id] | join(",")' 2>/dev/null) 2>/dev/null || ids=""
   printf '%s\t%s\n' "$2" "$ids"
 }
 
@@ -151,6 +151,7 @@ rows() {
         ([ ($when | strflocaltime("%m-%d %H:%M") | pad(11)),
         link($url; $id | pad(6)),
         (.title | pad(48)),
+        (.targetRefName | sub("^refs/heads/"; "") | pad(18)),
         (if ($items | length) == 0 then ("–" | pad(14))
          else ($items | map(link("https://dev.azure.com/\($org)/_workitems/edit/\(.)"; .)) | join(",")) + (" " * ([14 - ($items | join(",") | length), 0] | max)) end),
         ((.createdBy.displayName | split(" ") | if length > 1 then "\(.[0]) \(.[-1][0:1])." else .[0] end) | pad(16)),

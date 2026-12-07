@@ -143,7 +143,7 @@ done; a later follow-up resumes the conversation.
   (`new`, `send`, `resume`).
 - `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
   poll, next poll, open windows), then every PR review-inbox opened from Slack,
-  newest first, with work items,
+  newest first, with target branch, work items,
   author, review rounds, status and agent state. The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
   the PR's window (resuming a closed conversation), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now

@@ -14,6 +14,7 @@ Accept **any** of the following:
 
 1. **Ticket ID** -- a numeric Azure DevOps work item ID (e.g. `108750`).
 2. **Ticket URL** -- a full ADO URL (e.g. `https://dev.azure.com/FundGuard/.../_workitems/edit/108750`). Extract the numeric ID from the URL.
+3. **No argument** -- take the ID from the current branch name (`<type>/<id>-<slug>`) and tell the user which one was used. If the branch has no ID, ask.
 
 ## Steps
 

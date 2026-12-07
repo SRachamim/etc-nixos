@@ -63,7 +63,9 @@ When the PR is not fully approved, post a reply for each approved comment. Follo
 
 Delegate to **commit-and-push-g** to push the committed changes.
 
-**Skip the Slack "Updated -- ready for re-review" notification when the PR is fully approved.** The PR already meets its merge policy; there is no re-review needed. Still push the code changes via **commit-and-push-g**.
+Before deciding on any Slack message, identify the PR's Slack thread (see **Thread identification** below) and read it. Note any reviewer message that asks the author for a decision or reports an action the author must undo (e.g. cancelled auto-complete), and check the PR state for that action.
+
+**Skip the Slack "Updated -- ready for re-review" notification when the PR is fully approved and no reviewer in the thread is waiting on the author.** The PR already meets its merge policy; there is no re-review needed. When a reviewer is waiting, reply in the thread with what was done or decided instead of "ready for re-review" -- no `@mention`, and present it to the user for approval before posting. Either way, still push the code changes via **commit-and-push-g**.
 
 Only after the push succeeds, when the PR is not fully approved, and when at least one reviewer who left feedback has written in the PR's Slack thread, post a Slack thread reply. If none of them has written there, skip it: the PR thread replies already notify them. Identify the reviewers from the PR's comment threads or votes.
 

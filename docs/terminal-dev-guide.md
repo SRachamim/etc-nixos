@@ -116,7 +116,10 @@ its own session.
 
 `review-inbox poll` collects review requests: active ADO PRs that list you or a
 team in `programs.review-inbox.ado.reviewerTeams` as a reviewer, created within
-`maxAgeDays`, without your vote. For each new one it opens a `pr-<id>` window in
+`maxAgeDays`, without your vote, plus Slack DMs and mentions that link such a
+PR (needs the `search:read` scope on `SLACK_MCP_XOXP_TOKEN`). Slack-sourced
+windows get the message link, so the review reads the thread and reacts
+`:eyes:`. For each new one it opens a `pr-<id>` window in
 the `reviews` tmux session running `/prepare-review-g`, up to `maxOpen` at a
 time. The agent reviews and drafts, then stops at the verdict.
 

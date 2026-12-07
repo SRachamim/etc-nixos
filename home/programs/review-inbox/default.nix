@@ -26,6 +26,10 @@ let
       REVIEW_INBOX_ADO_TEAMS = lib.concatStringsSep "\n" cfg.ado.reviewerTeams;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
     };
+    slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
+      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
+      REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
+    };
   };
 
   inbox = pkgs.writeShellApplication {

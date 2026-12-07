@@ -26,6 +26,7 @@ you manage it from the dashboard (`Ctrl+b g`) or the `wm` CLI.
 | Ghostty | GPU-accelerated terminal | `home/darwin.nix` (programs.ghostty) |
 | tmux | Terminal multiplexer (stock keybinds + 5 plugins) | `home/shared.nix` (programs.tmux) |
 | workmux | Worktree + tmux window per agent | Homebrew `workmux`; `home/programs/workmux/` |
+| review-inbox | Opens a drafting review agent per incoming PR review request | `home/programs/review-inbox/` |
 | Neovim | Editor | `home/programs/neovim/` |
 | Claude Code | AI agent CLI | `home/shared.nix` (home.packages; settings via programs.claude-code) |
 | ctx | Per-thread work item / PR / pinned links | `home/file/ctx/ctx.sh` |
@@ -110,6 +111,22 @@ Use **`/close-worktree-g`** after merge for ADO verification and cleanup. Its la
 step runs `wm remove -f <branch>`, which removes the worktree, its window and the
 local branch, so no window is left behind. Run from inside that window, it closes
 its own session.
+
+### Pull-based PR reviews (review-inbox)
+
+`review-inbox poll` collects review requests: active ADO PRs that list you or a
+team in `programs.review-inbox.ado.reviewerTeams` as a reviewer, created within
+`maxAgeDays`, without your vote. For each new one it opens a `pr-<id>` window in
+the `reviews` tmux session running `/prepare-review-g`, up to `maxOpen` at a
+time. The agent reviews and drafts, then stops at the verdict.
+
+Open `workmux dashboard` (`Ctrl+b g`), pick a finished `pr-<id>` row, read the
+draft (`p` to peek, `Enter` to jump), and finish with
+`/submit-review-g approve|comment|suggest|reject`. Close the window yourself.
+
+- `review-inbox poll --dry-run` lists what the next poll would open.
+- `review-inbox list` shows the requests opened so far
+  (`~/.local/state/review-inbox/seen.tsv`; delete a line to reopen that PR).
 
 ### Per-thread context (files, diffs, panes, pages)
 

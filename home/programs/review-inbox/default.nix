@@ -1,0 +1,86 @@
+# review-inbox: pull-based PR reviews. Polls review-request sources and
+# opens one tmux window per new request running /prepare-review-g, so
+# drafted reviews wait in `workmux dashboard` for /submit-review-g.
+#
+# Each source is a separate command printing <prId> TAB <prUrl> TAB
+# <slackLink>; add a source by packaging a script under sources/ and
+# listing it in `sources` below.
+{ config, pkgs, lib, ... }:
+let
+  cfg = config.programs.review-inbox;
+  inherit (lib) mkOption types;
+
+  source = name: inputs: env: pkgs.writeShellApplication {
+    name = "review-inbox-source-${name}";
+    runtimeInputs = inputs;
+    runtimeEnv = env;
+    # Sources read tokens from ~/.secrets at runtime.
+    excludeShellChecks = [ "SC1090" ];
+    text = builtins.readFile ./sources/${name}.sh;
+  };
+
+  sources = {
+    ado = source "ado" (with pkgs; [ coreutils curl jq ]) {
+      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
+      REVIEW_INBOX_ADO_PROJECT = cfg.ado.project;
+      REVIEW_INBOX_ADO_TEAMS = lib.concatStringsSep "\n" cfg.ado.reviewerTeams;
+      REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
+    };
+  };
+
+  inbox = pkgs.writeShellApplication {
+    name = "review-inbox";
+    runtimeInputs = with pkgs; [ coreutils gawk gnugrep config.programs.tmux.package ];
+    runtimeEnv = {
+      REVIEW_INBOX_SOURCES = lib.concatStringsSep "\n"
+        (lib.mapAttrsToList (name: pkg: "${name}=${lib.getExe pkg}") sources);
+      REVIEW_INBOX_REPO = cfg.repoPath;
+      REVIEW_INBOX_SESSION = cfg.tmuxSession;
+      REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
+    };
+    text = builtins.readFile ./inbox.sh;
+  };
+in
+{
+  options.programs.review-inbox = {
+    enable = lib.mkEnableOption "review-inbox, which opens review agents for incoming PR review requests";
+
+    repoPath = mkOption {
+      type = types.str;
+      default = "/Volumes/Development/dev.azure.com/fundguard/fgrepo.git/develop";
+      description = "Checkout the review agents run in. Reviews read the PR via git show, so any checkout of the repository works.";
+    };
+
+    ado = {
+      organization = mkOption { type = types.str; default = "FundGuard"; };
+      project = mkOption { type = types.str; default = "FundGuard"; };
+      reviewerTeams = mkOption {
+        type = types.listOf types.str;
+        default = [ "Reviewers - CInfra" ];
+        description = "ADO teams whose review requests count as the user's.";
+      };
+    };
+
+    maxAgeDays = mkOption {
+      type = types.ints.positive;
+      default = 3;
+      description = "Ignore PRs created longer ago than this, so the first poll doesn't open the whole backlog.";
+    };
+
+    maxOpen = mkOption {
+      type = types.ints.positive;
+      default = 3;
+      description = "Most review windows open at once; further requests wait for a later poll.";
+    };
+
+    tmuxSession = mkOption {
+      type = types.str;
+      default = "reviews";
+      description = "tmux session that holds the review windows.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    home.packages = [ inbox ];
+  };
+}

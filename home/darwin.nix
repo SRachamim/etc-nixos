@@ -60,6 +60,9 @@ in
     };
   };
 
+  # Pull-based PR reviews: home/programs/review-inbox/.
+  programs.review-inbox.enable = true;
+
   programs.ghostty = {
     enable = true;
     package = null;

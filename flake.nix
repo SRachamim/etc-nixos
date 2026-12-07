@@ -81,6 +81,7 @@
               ./home/programs/neovim
               ./home/programs/agents
               ./home/programs/workmux
+              ./home/programs/review-inbox
             ];
           };
         }
@@ -101,6 +102,7 @@
         ./home/programs/neovim
         ./home/programs/agents
         ./home/programs/workmux
+        ./home/programs/review-inbox
       ];
     };
   };

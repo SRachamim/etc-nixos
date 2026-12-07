@@ -132,6 +132,8 @@ flowchart LR
 7. **/draft-review-g** -- Composes follow-up text (thread replies, new comments, resolution actions).
 8. **/submit-review-g \<verdict\>** -- Posts, manages thread lifecycle, and votes.
 
+**Shortcut:** **/prepare-review-g** runs steps 1 and 3 unattended and stops at the verdict. `review-inbox` opens one tmux window per incoming review request with it, so drafted reviews wait in the workmux dashboard for `/submit-review-g`.
+
 ---
 
 ## Workflow 6: PR Feedback Handling (as Author)

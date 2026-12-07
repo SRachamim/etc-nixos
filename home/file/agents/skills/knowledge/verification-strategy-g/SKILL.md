@@ -5,7 +5,9 @@ description: Maps requirements (FR/NFR/AC) to the minimum set of verification le
 
 # Verification Strategy
 
-Map every requirement to the minimum set of verification levels that together achieve 100% confidence. Start from the cheapest level and only add costlier levels when cheaper ones leave gaps. Every verification produces a committed artifact that runs automatically in CI -- no manual verification accepted.
+Map every requirement to the minimum set of verification levels that together achieve 100% confidence. Start from the cheapest level and only add costlier levels when cheaper ones leave gaps. Every verification produces a committed artifact that runs automatically in CI -- no manual verification accepted, unless the workspace's testing rule explicitly accepts a manual trace for a kind of change (e.g. GraphQL wiring); then defer to it.
+
+The file names below are illustrative. Name and place test files by the workspace's convention (fgrepo client/: `*.spec.ts`, with libs mirroring their sources under `tests/`), found through the discovery protocol below.
 
 ## The Verification Hierarchy
 
@@ -42,8 +44,8 @@ A requirement may need **one or more levels** to reach full confidence. Walk the
 | Level | What it proves | Artifact |
 |-------|---------------|----------|
 | 1 | `NonNegativeBalance` branded type -- cannot construct a negative value | `Balance.ts` smart constructor |
-| 3 | For all valid `(balance, amount)` pairs where `amount > balance`, `debit` returns `Left` | `balance.property.test.ts` |
-| 4 | Boundary: `debit(balance)(account)` where `amount === balance` returns `Right(zero)` | `balance.test.ts` |
+| 3 | For all valid `(balance, amount)` pairs where `amount > balance`, `debit` returns `Left` | `balance.spec.ts` (property block) |
+| 4 | Boundary: `debit(balance)(account)` where `amount === balance` returns `Right(zero)` | `balance.spec.ts` |
 
 Three levels, each covering a different aspect. Together: 100% confidence.
 
@@ -52,7 +54,7 @@ Three levels, each covering a different aspect. Together: 100% confidence.
 | Level | What it proves | Artifact |
 |-------|---------------|----------|
 | 1 | Branded type rejects empty/malformed strings at construction | `OrderId.ts` smart constructor |
-| 3 | Codec round-trip: `decode(encode(id)) === Right(id)` for all valid IDs | `orderId.property.test.ts` |
+| 3 | Codec round-trip: `decode(encode(id)) === Right(id)` for all valid IDs | `OrderId.spec.ts` (property block) |
 
 Two levels suffice -- no unit test needed because the property test subsumes example cases.
 

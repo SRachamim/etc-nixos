@@ -119,9 +119,10 @@ sendEmail('not-an-email', 42 as any, '')  // no compile-time protection
 ```typescript
 import * as E from 'fp-ts/Either'
 
-type Email = string & { readonly _brand: unique symbol }
+// Email.ts -- consumers write `Email.create`
+export type Email = string & { readonly _brand: unique symbol }
 
-const mkEmail = (s: string): E.Either<string, Email> =>
+export const create = (s: string): E.Either<string, Email> =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
     ? E.right(s as Email)
     : E.left(`Invalid email: ${s}`)
@@ -146,7 +147,7 @@ const area = (s: Shape): number => {
 }
 ```
 
-**After** -- discriminated union with exhaustive fold:
+**After** -- discriminated union with exhaustive match:
 
 ```typescript
 interface Circle { readonly _tag: 'Circle'; readonly radius: number }
@@ -154,7 +155,7 @@ interface Rect { readonly _tag: 'Rect'; readonly width: number; readonly height:
 
 type Shape = Circle | Rect
 
-const fold = <A>(onCircle: (r: number) => A, onRect: (w: number, h: number) => A) =>
+const match = <A>(onCircle: (r: number) => A, onRect: (w: number, h: number) => A) =>
   (shape: Shape): A => {
     switch (shape._tag) {
       case 'Circle': return onCircle(shape.radius)
@@ -162,7 +163,7 @@ const fold = <A>(onCircle: (r: number) => A, onRect: (w: number, h: number) => A
     }
   }
 
-const area: (s: Shape) => number = fold(
+const area: (s: Shape) => number = match(
   (r) => Math.PI * r ** 2,
   (w, h) => w * h
 )
@@ -204,7 +205,7 @@ Lenses compose: access the aggregate root, drill into nested value objects, upda
 
 ## Simplifying Conditional Expressions
 
-### Replace Conditional with Fold
+### Replace Conditional with Match
 
 **Before** -- switch on type code (OOP: Replace Conditional with Polymorphism):
 
@@ -221,7 +222,7 @@ const getCharge = (movie: Movie, daysRented: number): number => {
 }
 ```
 
-**After** -- discriminated union with fold:
+**After** -- discriminated union with match:
 
 ```typescript
 type PriceCode =
@@ -229,7 +230,7 @@ type PriceCode =
   | { readonly _tag: 'NewRelease' }
   | { readonly _tag: 'Childrens' }
 
-const foldPriceCode = <A>(cases: {
+const matchPriceCode = <A>(cases: {
   Regular: () => A
   NewRelease: () => A
   Childrens: () => A
@@ -238,7 +239,7 @@ const foldPriceCode = <A>(cases: {
 const getCharge = (daysRented: number) => (priceCode: PriceCode): number =>
   pipe(
     priceCode,
-    foldPriceCode({
+    matchPriceCode({
       Regular:    () => 2 + (daysRented > 2 ? (daysRented - 2) * 1.5 : 0),
       NewRelease: () => daysRented * 3,
       Childrens:  () => 1.5 + (daysRented > 3 ? (daysRented - 3) * 1.5 : 0),
@@ -246,7 +247,7 @@ const getCharge = (daysRented: number) => (priceCode: PriceCode): number =>
   )
 ```
 
-Adding a new price code variant causes a compile error everywhere `foldPriceCode` is used -- no forgotten branches.
+Adding a new price code variant causes a compile error everywhere `matchPriceCode` is used -- no forgotten branches.
 
 ---
 
@@ -325,7 +326,7 @@ const processPayment = (payment: Payment): string =>
     validateAmount,
     E.flatMap(validateCurrency),
     E.flatMap(validateVerified),
-    E.fold(
+    E.match(
       (err) => err,
       (p) => `Processed $${p.amount}`
     )
@@ -591,7 +592,7 @@ const serialize = (format: string, data: unknown) =>
     pipe(
       registry,
       RM.lookup(Str.Eq)(format),
-      O.fold(
+      O.match(
         () => E.left(`Unknown format: ${format}`),
         (s) => s(data),
       ),

@@ -24,13 +24,19 @@ processOrder(customerId, orderId) // args swapped -- compiles fine, bug at runti
 **After** -- branded types with smart constructors:
 
 ```typescript
-// OrderId.ts -- one module per branded type
-import * as E from 'fp-ts/Either'
+// OrderId.ts -- one module per branded type, the codec named after the type
+import * as t from 'io-ts'
 
-export type OrderId = string & { readonly _brand: unique symbol }
+interface OrderIdBrand { readonly OrderId: unique symbol }
 
-export const create = (s: string): E.Either<string, OrderId> =>
-  s.length > 0 ? E.right(s as OrderId) : E.left('OrderId cannot be empty')
+export const OrderId = t.brand(
+  t.string,
+  (s): s is t.Branded<string, OrderIdBrand> => s.length > 0,
+  'OrderId',
+)
+export type OrderId = t.TypeOf<typeof OrderId>
+
+export const create = OrderId.decode
 
 // CustomerId.ts follows the same pattern
 ```
@@ -66,16 +72,18 @@ const priceOrder = (qty: UnitQuantity): number => {
 
 ```typescript
 // UnitQuantity.ts
-import * as E from 'fp-ts/Either'
+import * as t from 'io-ts'
 
-export type UnitQuantity = number & { readonly _brand: unique symbol }
+interface UnitQuantityBrand { readonly UnitQuantity: unique symbol }
 
-export const create = (n: number): E.Either<string, UnitQuantity> =>
-  n < 1
-    ? E.left('UnitQuantity must be >= 1')
-    : n > 1000
-      ? E.left('UnitQuantity must be <= 1000')
-      : E.right(n as UnitQuantity)
+export const UnitQuantity = t.brand(
+  t.Int,
+  (n): n is t.Branded<t.Int, UnitQuantityBrand> => n >= 1 && n <= 1000,
+  'UnitQuantity',
+)
+export type UnitQuantity = t.TypeOf<typeof UnitQuantity>
+
+export const create = UnitQuantity.decode
 
 export const value = (qty: UnitQuantity): number => qty
 ```
@@ -171,7 +179,7 @@ interface Contact {
 From Ghosh & Wlaschin: aggregates enforce consistency, referenced by id across boundaries.
 
 ```typescript
-type AccountId = string & { readonly _brand: unique symbol }
+import { AccountId } from './AccountId' // a t.brand codec, like OrderId above
 
 interface Account {
   readonly id: AccountId
@@ -487,7 +495,7 @@ import { pipe } from 'fp-ts/function'
 import * as OrderId from './OrderId'
 
 // External DTO codec -- what the outside world sends us
-const OrderDTOCodec = t.type({
+export const OrderDTO = t.type({
   orderId: t.string,
   customerName: t.string,
   items: t.array(
@@ -498,7 +506,7 @@ const OrderDTOCodec = t.type({
   ),
 })
 
-type OrderDTO = t.TypeOf<typeof OrderDTOCodec>
+export interface OrderDTO extends t.TypeOf<typeof OrderDTO> {}
 
 // Domain type (trusted, with branded types and validated invariants)
 interface UnvalidatedOrder {
@@ -526,7 +534,7 @@ const toDomain = (dto: OrderDTO): E.Either<string, UnvalidatedOrder> =>
 // Input gate: raw JSON → validated DTO → domain type
 const parseOrder = (raw: unknown): E.Either<string, UnvalidatedOrder> =>
   pipe(
-    OrderDTOCodec.decode(raw),
+    OrderDTO.decode(raw),
     E.mapLeft((errors) => `Invalid order DTO: ${JSON.stringify(errors)}`),
     E.flatMap(toDomain),
   )
@@ -633,7 +641,7 @@ const getNetAssetValue = (accountNo: AccountId): TE.TaskEither<DomainError, numb
   )
 
 // Evaluation happens only at the application boundary:
-// pipe(getNetAssetValue(accountId), TE.fold(handleError, handleSuccess))()
+// pipe(getNetAssetValue(accountId), TE.match(handleError, handleSuccess))()
 ```
 
 ---
@@ -732,7 +740,7 @@ const dispatch = (channel: string, msg: string) =>
     pipe(
       registry,
       RM.lookup(Str.Eq)(channel),
-      O.fold(
+      O.match(
         () => TE.left<NotifyError>({ _tag: 'UnknownChannel', channel }),
         (handler) => handler(msg),
       ),

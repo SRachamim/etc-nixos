@@ -32,7 +32,7 @@ The cycle applies at every scale: individual functions, pipeline steps, entire b
 Model the domain with algebraic data types. The type system is the primary tool for capturing business rules.
 
 1. **AND types (product types)** -- Use `interface` / `type` records to combine fields. Every field name should use ubiquitous language.
-2. **OR types (sum types)** -- Use tagged discriminated unions for choices. Prefer `{ readonly _tag: 'CaseName'; ... }` with exhaustive `match` via `pipe` + `fold`/`match`.
+2. **OR types (sum types)** -- Use tagged discriminated unions for choices. Prefer `{ readonly _tag: 'CaseName'; ... }` with exhaustive `match` via `pipe` (fp-ts `match`/`matchW`; `fold` is deprecated).
 3. **Simple branded types** -- Wrap primitives (`string`, `number`) in `io-ts` branded types so `OrderId` and `CustomerId` are not interchangeable even when both are strings.
 4. **Smart constructors** -- Never export raw constructors for constrained types. Export a `create` function returning `Either<DomainError, T>` that validates invariants on construction. Once created, the value is trusted throughout the bounded context.
 5. **Make illegal states unrepresentable** -- Use distinct types for each lifecycle state (e.g., `UnvalidatedOrder`, `ValidatedOrder`, `PricedOrder`) rather than flags or optional fields. If a business rule says "X or Y but not both," model it as a union, not two optional fields.
@@ -124,7 +124,7 @@ Recognize these smells during reviews or while working in a codebase. The "Prima
 | **Feature Envy** | Function uses data from another module more than its own | Move Function |
 | **Data Clumps** | Same group of fields passed together repeatedly | Extract type (record/branded) |
 | **Primitive Obsession** | Raw `string`, `number` where a domain type belongs | Introduce Branded Type / Newtype |
-| **Switch on Literal** | `if/else` or `switch` on string/number tags | Replace Conditional with Discriminated Union + `fold` |
+| **Switch on Literal** | `if/else` or `switch` on string/number tags | Replace Conditional with Discriminated Union + `match` |
 | **Lazy Module** | Module that barely justifies its existence | Inline Module |
 | **Speculative Generality** | Unused abstractions, generic params nobody needs | Remove unused type param, Inline Function |
 | **Temp Variable Chains** | Long sequences of `const x = ...; const y = f(x); ...` | Replace Temp with Pipeline (`pipe`/`flow`) |

@@ -62,7 +62,7 @@ Adapted from ISO/IEC 25010:2023, filtered and prioritized for a React/Apollo/fp-
 | Focus management | Route transitions, modal opens, and dynamic content insertions must manage focus programmatically. |
 | Screen reader support | Meaningful `aria-label`, `aria-describedby`, `role` attributes. Live regions (`aria-live`) for dynamic updates. |
 | Semantic HTML | Prefer native elements (`button`, `a`, `input`) over `div` with click handlers. |
-| Stylelint a11y | `stylelint-a11y` plugin catches contrast and motion-preference issues in stylesheets. |
+| Stylelint a11y | `stylelint-a11y` plugin catches contrast issues in stylesheets; `a11y/media-prefers-reduced-motion` is off (`client-accessibility.mdc`), so check reduced-motion handling by review. |
 
 ### Observability
 
@@ -81,7 +81,7 @@ Adapted from ISO/IEC 25010:2023, filtered and prioritized for a React/Apollo/fp-
 | i18n completeness | All user-visible strings go through `react-intl`. No hardcoded English in components. |
 | Loading states | Every async operation handles all states: idle, loading, success, empty, error, stale, partial. Skeleton UIs for layout stability. |
 | Responsive design | Components adapt to viewport. Tables use horizontal scroll or responsive layouts. No content overflow. |
-| Component consistency | Prefer Mantine/Shoelace components from `@fg/components` over ad-hoc implementations. |
+| Component consistency | Prefer existing `@fg/components` and layout primitives over ad-hoc implementations; no new `@mantine/` imports or new callers of the Mantine wrappers (`theming-and-density.mdc`). |
 
 ## Activity-Specific Concentration
 

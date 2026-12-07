@@ -77,9 +77,9 @@ standalone hook:
 | **Decompose Conditional** | Extract condition, then-branch, and else-branch into named functions. |
 | **Consolidate Conditional** | Merge adjacent conditions that produce the same result into a single guard. |
 | **Replace Nested Conditional with Guard Clause** | Flatten deep `if/else` nesting using early returns or `pipe` with `O.fromPredicate`. |
-| **Replace Conditional with Fold** | Replace `switch`/`if` on a tag with a discriminated union and exhaustive `fold`/`match`. FP equivalent of *Replace Conditional with Polymorphism*. |
+| **Replace Conditional with Match** | Replace `switch`/`if` on a tag with a discriminated union and exhaustive `match` (fp-ts `fold` is deprecated). FP equivalent of *Replace Conditional with Polymorphism*. |
 | **Introduce Option** | Replace nullable/undefined checks with `O.Option` and combinators. FP equivalent of *Introduce Null Object*. |
-| **Introduce Assertion** | Add runtime checks (`IO` or `assert`) at module boundaries for preconditions that types can't enforce. |
+| **Parse, Don't Assert** | At a module boundary, parse input into a narrower type (a smart constructor or codec returning `Either`) instead of asserting a precondition the types can't see. FP replacement for *Introduce Assertion*. |
 
 ### Making Function Calls Simpler
 

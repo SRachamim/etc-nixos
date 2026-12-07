@@ -45,7 +45,7 @@ Apply after completing any workflow skill execution, as part of the Evolve step.
 | `/list-closeable-worktrees-g` | `/close-worktree-g`, `/prune-merged-g` |
 | `/plan-g` | `/commit-and-push-g`, `/submit-feature-g` |
 | `/prepare-release-g` | `/update-wiki-g`, `/commit-and-push-g` |
-| `/prepare-review-g` | `/triage-finding-g`, `/submit-review-g` |
+| `/prepare-review-g` | `/triage-finding-g`, `/draft-review-g` |
 | `/plan-from-prd-intake-g` | `/submit-feature-g`, `/commit-and-push-g` |
 | `/analyze-prd-g` | `/checkout-worktree-g`, `/plan-from-prd-intake-g`, `/create-task-g`, `/create-user-story-g`, `/estimate-work-item-g`, `/plan-g` |
 | `/prune-merged-g` | `/checkout-worktree-g` |

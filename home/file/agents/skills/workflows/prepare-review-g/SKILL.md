@@ -1,14 +1,14 @@
 ---
 name: prepare-review-g
-description: "Reviews a pull request -- or, when the conversation already reviewed it, the author's fixes -- and drafts the review text in one unattended pass, then stops for the user's verdict. Use as the prompt review-inbox sends to a PR's review conversation, or when the user wants a PR drafted ready for /submit-review-g without stepping through the review and draft skills."
+description: "Reviews a pull request -- or, when the conversation already reviewed it, the author's fixes -- in one unattended pass, then stops for the user's manual triage. Use as the prompt review-inbox sends to a PR's review conversation, or when the user wants a PR's raw findings ready for /triage-finding-g and /draft-review-g."
 disable-model-invocation: true
 ---
 
 # Prepare Review
 
-Run the first two steps of the review pipeline back to back -- review, then draft -- and stop at the approval gate. The user reads the draft and finishes with `/submit-review-g <verdict>` in the same conversation.
+Run the review step of the review pipeline unattended and stop with the raw findings. The user then reviews the PR themselves, adds their own notes with `/triage-finding-g <note>`, and continues with `/draft-review-g` and `/submit-review-g <verdict>` in the same conversation.
 
-`review-inbox` (`home/programs/review-inbox/`) keeps one conversation per PR, named `feature-<PR id>`, in a tmux window of the same name. It sends this skill for the first review request and again for each follow-up saying the author addressed the review, so every round of a PR lands in one conversation, as **review-pr-fixes-g** requires. The windows show up in the workmux dashboard, which serves as the user's review inbox.
+`review-inbox` (`home/programs/review-inbox/`) keeps one conversation per PR, named `feature-<PR id>`, in a tmux window of the same name. It sends this skill for the first review request and again for each follow-up saying the author addressed the review, so every round of a PR lands in one conversation, as **review-pr-fixes-g** requires. The windows show up in the workmux dashboard and the review-inbox history TUI, which derives each PR's status from the last review command in its conversation.
 
 ## Input
 
@@ -19,10 +19,12 @@ One of:
 
 ## Autonomy contract
 
-Nobody is watching while this runs. Proceed through steps 1 and 2 without asking questions or confirming understanding, overriding the interactive pauses of the delegated skills. Two things stay as the delegated skills define them:
+Nobody is watching while this runs. Proceed through step 1 without asking questions or confirming understanding, overriding the interactive pauses of the delegated skills. Two things stay as the delegated skills define them:
 
 - The `:eyes:` reaction that **review-pr-g** adds for Slack-sourced requests.
 - Nothing else leaves the conversation: post no comments, cast no vote, send no Slack replies. Those belong to **submit-review-g**, which the user invokes.
+
+Don't draft the review text: the user triages first.
 
 ## Steps
 
@@ -33,20 +35,14 @@ Resolve the PR from the input. Then:
 - **This conversation already reviewed the same PR** (an earlier **review-pr-g** run on that PR ID): follow the **review-pr-fixes-g** skill. When the input is a Slack link, read that message and its thread for the author's notes on what changed.
 - **Otherwise**: follow the **review-pr-g** skill with the input. It reads the user's earlier threads on the PR, so a follow-up for a PR reviewed outside this conversation still gets a fresh review that builds on them.
 
-### 2. Draft
+### 2. Stop for manual triage
 
-Follow the **draft-review-g** skill on the findings from step 1.
-
-### 3. Stop at the gate
-
-Present the draft followed by one line naming the verdict that fits the findings and the alternatives, e.g.:
+Present the raw findings from step 1, then one line with the next steps:
 
 ```
-Verdict: /submit-review-g suggest   (alternatives: approve | comment | reject)
+Next: review the PR yourself, add notes with /triage-finding-g <note>, then /draft-review-g and /submit-review-g <verdict>.
 ```
 
-Use `reject` when the draft has a blocking finding, `suggest` when it has only suggestions or nits, and `approve` when there are no findings.
-
-### 4. Evolve
+### 3. Evolve
 
 Follow the **capture-improvement-g** skill.

@@ -1,10 +1,11 @@
-# review-inbox: pull-based PR reviews. Polls review-request sources and
-# opens one tmux window per new request running /prepare-review-g, so
-# drafted reviews wait in `workmux dashboard` for /submit-review-g.
+# review-inbox: pull-based PR reviews. Polls sources for review requests
+# and "fixes addressed" follow-ups, and keeps one Claude conversation per
+# PR (tmux window and session `feature-<id>`) running /prepare-review-g,
+# so drafted reviews wait in `workmux dashboard` for /submit-review-g.
 #
 # Each source is a separate command printing <prId> TAB <prUrl> TAB
-# <slackLink>; add a source by packaging a script under sources/ and
-# listing it in `sources` below.
+# <slackLink> TAB <kind> TAB <eventKey> (see inbox.sh); add a source by
+# packaging a script under sources/ and listing it in `sources` below.
 { config, pkgs, lib, ... }:
 let
   cfg = config.programs.review-inbox;
@@ -29,6 +30,10 @@ let
     slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
+    };
+    slack-threads = source "slack-threads" (with pkgs; [ coreutils curl gawk jq ]) {
+      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
+      REVIEW_INBOX_FOLLOW_UP_DAYS = toString cfg.followUpDays;
     };
   };
 
@@ -69,6 +74,12 @@ in
       type = types.ints.positive;
       default = 3;
       description = "Ignore PRs created longer ago than this, so the first poll doesn't open the whole backlog.";
+    };
+
+    followUpDays = mkOption {
+      type = types.ints.positive;
+      default = 14;
+      description = "Watch review threads this many days back for the author's follow-up replies.";
     };
 
     maxOpen = mkOption {

@@ -26,7 +26,7 @@ you manage it from the dashboard (`Ctrl+b g`) or the `wm` CLI.
 | Ghostty | GPU-accelerated terminal | `home/darwin.nix` (programs.ghostty) |
 | tmux | Terminal multiplexer (stock keybinds + 5 plugins) | `home/shared.nix` (programs.tmux) |
 | workmux | Worktree + tmux window per agent | Homebrew `workmux`; `home/programs/workmux/` |
-| review-inbox | Opens a drafting review agent per incoming PR review request | `home/programs/review-inbox/` |
+| review-inbox | One drafting review conversation per PR, fed by review requests and fix follow-ups | `home/programs/review-inbox/` |
 | Neovim | Editor | `home/programs/neovim/` |
 | Claude Code | AI agent CLI | `home/shared.nix` (home.packages; settings via programs.claude-code) |
 | ctx | Per-thread work item / PR / pinned links | `home/file/ctx/ctx.sh` |
@@ -114,24 +114,35 @@ its own session.
 
 ### Pull-based PR reviews (review-inbox)
 
-`review-inbox poll` collects review requests: active ADO PRs that list you or a
-team in `programs.review-inbox.ado.reviewerTeams` as a reviewer, created within
-`maxAgeDays`, without your vote, plus Slack DMs and mentions that link such a
-PR (needs the `search:read` scope on `SLACK_MCP_XOXP_TOKEN`). Slack-sourced
-windows get the message link, so the review reads the thread and reacts
-`:eyes:`. For each new one it opens a `pr-<id>` window in
-the `reviews` tmux session running `/prepare-review-g`, up to `maxOpen` at a
-time. The agent reviews and drafts, then stops at the verdict.
+`review-inbox poll` keeps one Claude conversation per PR, named `feature-<PR id>`
+in a window of the same name in the `reviews` tmux session, and feeds it
+`/prepare-review-g`:
 
-Open `workmux dashboard` (`Ctrl+b g`), pick a finished `pr-<id>` row, read the
-draft (`p` to peek, `Enter` to jump), and finish with
-`/submit-review-g approve|comment|suggest|reject`. Close the window yourself.
+- **Review requests**: active ADO PRs that list you or a team in
+  `programs.review-inbox.ado.reviewerTeams` as a reviewer, created within
+  `maxAgeDays`, without your vote; plus Slack DMs and mentions that link such a PR.
+- **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
+  fixed, addressed or is ready for re-review; and the thread author's reply after
+  your last reply in a review thread (within `followUpDays`). The prompt goes to
+  the PR's open window, or resumes its conversation in a new window, so
+  `/review-pr-fixes-g` runs where the first review ran.
+
+Slack-sourced prompts carry the message link, so the review reads the thread and
+reacts `:eyes:`. Slack search needs the `search:read` scope on
+`SLACK_MCP_XOXP_TOKEN`; without it only ADO requests and threads review-inbox
+opened itself are watched. At most `maxOpen` windows are open at a time.
+
+Open `workmux dashboard` (`Ctrl+b g`), pick a finished `feature-<id>` row, read
+the draft (`p` to peek, `Enter` to jump), and finish with
+`/submit-review-g approve|comment|suggest|reject`. Close the window when you're
+done; a later follow-up resumes the conversation.
 
 - A launchd agent polls every `interval` seconds (default 600) while a tmux
   server runs; it logs to `~/Library/Logs/review-inbox.log`.
-- `review-inbox poll --dry-run` lists what the next poll would open.
-- `review-inbox list` shows the requests opened so far
-  (`~/.local/state/review-inbox/seen.tsv`; delete a line to reopen that PR).
+- `review-inbox poll --dry-run` lists what the next poll would do
+  (`new`, `send`, `resume`).
+- `review-inbox list` shows the PRs with a conversation and their session IDs
+  (`~/.local/state/review-inbox/prs.tsv`; handled events in `events.tsv`).
 
 ### Per-thread context (files, diffs, panes, pages)
 

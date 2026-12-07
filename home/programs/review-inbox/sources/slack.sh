@@ -1,8 +1,12 @@
-# Review requests from Slack: messages from others, within
-# REVIEW_INBOX_MAX_AGE_DAYS, that link an ADO pull request and either sit
-# in a DM / group DM or mention the user. PRs no longer waiting for the
-# user's vote (merged, abandoned, already voted) are dropped.
-# Prints the review-inbox source contract: <prId> TAB <prUrl> TAB <slackLink>.
+# Review requests and "fixes addressed" follow-ups from Slack: messages
+# from others, within REVIEW_INBOX_MAX_AGE_DAYS, that link an ADO pull
+# request and either sit in a DM / group DM or mention the user.
+# A message that says the feedback was handled (fixed, addressed,
+# re-review, ...) is a `fixes` event; any other is a `review` request.
+# Requests for PRs no longer waiting for the user's vote, and follow-ups
+# for PRs that are closed or that the user approved, are dropped.
+# Prints the review-inbox source contract:
+#   <prId> TAB <prUrl> TAB <slackLink> TAB <kind> TAB <eventKey>
 #
 # Needs the search:read scope on SLACK_MCP_XOXP_TOKEN.
 
@@ -26,31 +30,35 @@ if [ "$(jq -r .ok <<<"$result")" != true ]; then
   exit 0
 fi
 
-# <prId> TAB <prUrl> TAB <permalink>, oldest message first so the newest
-# request for a PR wins when the inbox dedups.
+# <prId> TAB <prUrl> TAB <permalink> TAB <kind>, one line per PR and kind:
+# the newest message wins.
 requests=$(jq -r --arg me "$me" '
+  def addressed: test("\\b(fix(ed|es)?|address(ed)?|resolv(ed)?|updat(ed)?|push(ed)?|appl(y|ied)|re-?review|another look|look again|ready again)\\b"; "i");
   .messages.matches
   | reverse[]
   | select(.user != $me)
   | select(.channel.is_im or .channel.is_mpim or (.text | contains("<@\($me)")))
   | . as $m
+  | (if .text | addressed then "fixes" else "review" end) as $kind
   | .text
   | [scan("https://dev\\.azure\\.com/[^/|>]+/[^/|>]+/_git/[^/|>]+/pullrequest/([0-9]+)")] as $ids
   | [scan("https://dev\\.azure\\.com/[^|>]+/pullrequest/[0-9]+")] as $urls
   | range(0; $urls | length) as $i
-  | [$ids[$i][0], $urls[$i], $m.permalink]
-  | @tsv' <<<"$result" | awk -F'\t' '{ last[$1] = $0 } END { for (id in last) print last[id] }')
+  | [$ids[$i][0], $urls[$i], $m.permalink, $kind]
+  | @tsv' <<<"$result" |
+  awk -F'\t' '{ last[$1 FS $4] = $0 } END { for (k in last) print last[k] }')
 
 [ -n "$requests" ] || exit 0
 
 ado_me=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/connectionData" | jq -r .authenticatedUser.id)
 
-while IFS=$'\t' read -r id url permalink; do
-  pending=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
-    jq -r --arg me "$ado_me" '
-      .status == "active" and .createdBy.id != $me
-      and (([.reviewers[]? | select(.id == $me) | .vote] | first // 0) == 0)') || continue
-  if [ "$pending" = true ]; then
-    printf '%s\t%s\t%s\n' "$id" "$url" "$permalink"
+while IFS=$'\t' read -r id url permalink kind; do
+  wanted=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
+    jq -r --arg me "$ado_me" --arg kind "$kind" '
+      ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
+      | .status == "active" and .createdBy.id != $me
+        and (if $kind == "review" then $vote == 0 else $vote != 10 end)') || continue
+  if [ "$wanted" = true ]; then
+    printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$permalink" "$kind" "$permalink"
   fi
 done <<<"$requests"

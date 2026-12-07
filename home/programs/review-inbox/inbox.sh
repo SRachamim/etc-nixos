@@ -1,21 +1,30 @@
-# review-inbox: open one review agent window per new review request.
+# review-inbox: one review conversation per PR, fed by review requests and
+# by "fixes addressed" follow-ups.
 #
 # Sources (REVIEW_INBOX_SOURCES, "name=command" lines) print
-# <prId> TAB <prUrl> TAB <slackLink>. The inbox merges them, keeps the
-# Slack link when any source has one, drops PRs already opened, and opens
-# up to REVIEW_INBOX_MAX_OPEN `pr-<id>` windows in REVIEW_INBOX_SESSION.
-# Each window runs /prepare-review-g; workmux dashboard lists them.
+#   <prId> TAB <prUrl> TAB <slackLink> TAB <kind> TAB <eventKey>
+# where kind is `review` (a new request) or `fixes` (the author addressed
+# an earlier review) and eventKey identifies the event across polls.
+#
+# Each PR gets a tmux window `feature-<id>` in REVIEW_INBOX_SESSION running
+# a Claude session named `feature-<id>` with a session ID kept in prs.tsv.
+# A fixes event goes to the same conversation: typed into the open window,
+# or resumed in a new window when it was closed. At most
+# REVIEW_INBOX_MAX_OPEN windows are open; the rest wait for a later poll.
+# Every prompt is /prepare-review-g; workmux dashboard lists the windows.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
-seen=$state_dir/seen.tsv # prId TAB source TAB epoch TAB prompt argument
+prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
+events=$state_dir/events.tsv # prId TAB eventKey TAB epoch
 session=$REVIEW_INBOX_SESSION
+export REVIEW_INBOX_STATE_DIR=$state_dir
 
 usage() {
   cat <<USAGE
 Usage: review-inbox <command>
 
-  poll [--dry-run]  Open review windows for new requests (--dry-run: list them)
-  list              Show the review requests opened so far
+  poll [--dry-run]  Open or feed review conversations (--dry-run: list the actions)
+  list              Show the PRs with a review conversation
 USAGE
 }
 
@@ -27,35 +36,70 @@ collect() {
   local name cmd
   while IFS='=' read -r name cmd; do
     [ -n "$name" ] || continue
-    if ! "$cmd" | awk -v src="$name" -F'\t' -v OFS='\t' 'NF >= 2 { print $1, $2, $3, src }'; then
+    if ! "$cmd" | awk -v src="$name" -F'\t' -v OFS='\t' '
+        NF >= 2 { print $1, $2, $3, ($4 == "" ? "review" : $4), ($5 == "" ? src : $5), src }'; then
       log "source $name failed"
     fi
   done <<<"$REVIEW_INBOX_SOURCES"
 }
 
-# One line per PR, newest first, preferring a line with a Slack link,
-# without PRs already in the seen file.
-candidates() {
+# Turn source lines into actions, oldest PR first (no empty fields: bash
+# `read` with a tab IFS merges consecutive tabs):
+#   <action> TAB <prId> TAB <arg> TAB <eventKey> TAB <source> TAB <sessionId>
+# action: `new` (open a review), `send` / `resume` (feed a fixes event to
+# the PR's conversation). Fixes for a PR without a conversation become a
+# new review; review-pr-g reads the user's earlier ADO threads anyway.
+# One action per PR per poll; its other unhandled fixes events become
+# `mark` (recorded as handled, so a round isn't followed up twice).
+plan() {
+  local windows
+  windows=$(tmux list-windows -t "=$session" -F '#W' 2>/dev/null || true)
   collect |
-    sort -t$'\t' -k1,1n -k3,3r |
-    awk -F'\t' '!dup[$1]++' |
-    awk -F'\t' -v seen="$seen" '
-      BEGIN { while ((getline line < seen) > 0) { split(line, f, "\t"); opened[f[1]] } }
-      !($1 in opened)' |
-    sort -t$'\t' -k1,1nr
+    sort -t$'\t' -k1,1n -k4,4r -k3,3r |
+    WINDOWS=$windows awk -F'\t' -v OFS='\t' -v prs="$prs" -v events="$events" '
+      BEGIN {
+        while ((getline line < prs) > 0) { split(line, f, "\t"); sid[f[1]] = f[2] }
+        while ((getline line < events) > 0) { split(line, f, "\t"); done[f[1] SUBSEP f[2]] }
+        n = split(ENVIRON["WINDOWS"], w, "\n"); for (i = 1; i <= n; i++) open[w[i]]
+      }
+      ($1 in acted) {
+        if ($4 == "fixes" && !(($1 SUBSEP $5) in done)) print "mark", $1, "-", $5, $6, "-"
+        next
+      }
+      $4 == "fixes" && (($1 SUBSEP $5) in done) { next }
+      $4 == "review" && ($1 in sid) { next }
+      {
+        arg = ($3 != "" ? $3 : $2)
+        if (!($1 in sid)) action = "new"
+        else if (("feature-" $1) in open) action = "send"
+        else action = "resume"
+        print action, $1, arg, $5, $6, ($1 in sid ? sid[$1] : "-")
+        acted[$1]
+      }'
+}
+
+uuid() {
+  local h
+  h=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  printf '%s-%s-4%s-%x%s-%s\n' "${h:0:8}" "${h:8:4}" "${h:13:3}" \
+    $(((16#${h:16:1} & 3) | 8)) "${h:17:3}" "${h:20:12}"
 }
 
 open_windows() {
-  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep -c '^pr-' || true
+  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep -c '^feature-' || true
+}
+
+window_id() {
+  tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="feature-$1" '$2 == n { print $1; exit }'
 }
 
 poll() {
   local dry_run=${1:-}
   mkdir -p "$state_dir"
-  touch "$seen"
+  touch "$prs" "$events"
 
   if [ "$dry_run" = --dry-run ]; then
-    candidates
+    plan
     return
   fi
 
@@ -67,24 +111,42 @@ poll() {
     tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
 
   local slots=$((REVIEW_INBOX_MAX_OPEN - $(open_windows)))
-  local id url slack src arg
-  while IFS=$'\t' read -r id url slack src; do
-    [ "$slots" -gt 0 ] || break
-    arg=${slack:-$url}
-    tmux new-window -d -t "=$session:" -n "pr-$id" -c "$REVIEW_INBOX_REPO" \
-      "exec claude '/prepare-review-g $arg'"
-    printf '%s\t%s\t%s\t%s\n' "$id" "$src" "$(date +%s)" "$arg" >>"$seen"
-    log "opened pr-$id from $src"
-    slots=$((slots - 1))
-  done < <(candidates)
+  local action id arg key src sid name prompt now
+  while IFS=$'\t' read -r action id arg key src sid; do
+    name=feature-$id
+    prompt="/prepare-review-g $arg"
+    now=$(date +%s)
+    case $action in
+      mark) ;;
+      send)
+        tmux send-keys -t "$(window_id "$id")" -l "$prompt"
+        tmux send-keys -t "$(window_id "$id")" Enter
+        ;;
+      resume | new)
+        [ "$slots" -gt 0 ] || continue
+        if [ "$action" = new ]; then
+          sid=$(uuid)
+          printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
+          tmux new-window -d -t "=$session:" -n "$name" -c "$REVIEW_INBOX_REPO" \
+            "exec claude --session-id $sid --name $name '$prompt'"
+        else
+          tmux new-window -d -t "=$session:" -n "$name" -c "$REVIEW_INBOX_REPO" \
+            "exec claude --resume $sid '$prompt'"
+        fi
+        slots=$((slots - 1))
+        ;;
+    esac
+    printf '%s\t%s\t%s\n' "$id" "$key" "$now" >>"$events"
+    [ "$action" = mark ] || log "$action $name from $src ($key)"
+  done < <(plan)
 }
 
 list() {
-  [ -s "$seen" ] || return 0
-  local id src epoch arg
-  while IFS=$'\t' read -r id src epoch arg; do
-    printf '%s\t%s\t%s\t%s\n' "$(date -d "@$epoch" '+%F %R')" "$id" "$src" "$arg"
-  done <"$seen"
+  [ -s "$prs" ] || return 0
+  local id sid src epoch arg
+  while IFS=$'\t' read -r id sid src epoch arg; do
+    printf '%s\tfeature-%s\t%s\t%s\t%s\n' "$(date -d "@$epoch" '+%F %R')" "$id" "$src" "$sid" "$arg"
+  done <"$prs"
 }
 
 case ${1:-} in

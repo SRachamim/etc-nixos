@@ -16,6 +16,7 @@
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
 events=$state_dir/events.tsv # prId TAB eventKey TAB epoch
+polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followedUp TAB result
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
 
@@ -110,6 +111,17 @@ window_id() {
   tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="feature-$1" '$2 == n { print $1; exit }'
 }
 
+# Every real poll leaves one polls.tsv row, even when it fails midway; the
+# history TUI reads it for the poller's status. result: ok, skipped (no
+# tmux server) or exit-<code>.
+poll_start=0 poll_trigger=manual poll_opened=0 poll_followed=0 poll_result=
+record_poll() {
+  local code=$1
+  [ -n "$poll_result" ] || poll_result=$([ "$code" = 0 ] && echo ok || echo "exit-$code")
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$poll_start" "$(date +%s)" "$poll_trigger" \
+    "$poll_opened" "$poll_followed" "$poll_result" >>"$polls"
+}
+
 poll() {
   local dry_run=${1:-}
   mkdir -p "$state_dir"
@@ -120,8 +132,13 @@ poll() {
     return
   fi
 
+  poll_start=$(date +%s)
+  [ "${XPC_SERVICE_NAME:-}" != "$REVIEW_INBOX_LABEL" ] || poll_trigger=launchd
+  trap 'record_poll $?' EXIT
+
   if ! tmux info >/dev/null 2>&1; then
     log "no tmux server running; skipping poll"
+    poll_result=skipped
     return
   fi
   tmux has-session -t "=$session" 2>/dev/null ||
@@ -138,6 +155,7 @@ poll() {
       send)
         tmux send-keys -t "$(window_id "$id")" -l "$prompt"
         tmux send-keys -t "$(window_id "$id")" Enter
+        poll_followed=$((poll_followed + 1))
         ;;
       resume | new)
         [ "$slots" -gt 0 ] || continue
@@ -145,8 +163,10 @@ poll() {
           sid=$(uuid)
           printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
           spawn_window "$name" "claude --session-id $sid --name $name '$prompt'"
+          poll_opened=$((poll_opened + 1))
         else
           spawn_window "$name" "claude --resume $sid '$prompt'"
+          poll_followed=$((poll_followed + 1))
         fi
         slots=$((slots - 1))
         ;;

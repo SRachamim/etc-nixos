@@ -60,6 +60,7 @@ let
       REVIEW_INBOX_SESSION = cfg.tmuxSession;
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
       REVIEW_INBOX_WINDOW_PATH = userPath;
+      REVIEW_INBOX_LABEL = "org.nix-community.home.review-inbox";
     };
     text = builtins.readFile ./inbox.sh;
   };

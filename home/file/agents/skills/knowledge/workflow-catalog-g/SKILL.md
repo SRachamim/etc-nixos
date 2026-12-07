@@ -132,7 +132,7 @@ flowchart LR
 7. **/draft-review-g** -- Composes follow-up text (thread replies, new comments, resolution actions).
 8. **/submit-review-g \<verdict\>** -- Posts, manages thread lifecycle, and votes.
 
-**Shortcut:** **/prepare-review-g** runs step 1 unattended (or step 6 when the conversation already reviewed the PR) and stops with the raw findings for your manual triage (step 2), then you continue with steps 3 and 4. `review-inbox` keeps one `feature-<PR id>` conversation per Slack-requested PR and sends it for each review request and each "fixes addressed" follow-up; its history TUI (`Ctrl+b v`) shows where each PR stands.
+**Shortcut:** **/prepare-review-g** runs step 1 unattended (or step 6 when the conversation already reviewed the PR) and stops with the raw findings for your manual triage (step 2), then you continue with steps 3 and 4. `review-inbox` keeps one `review-<PR id>` conversation per Slack-requested PR and sends it for each review request and each "fixes addressed" follow-up; its history TUI (`Ctrl+b v`) shows where each PR stands.
 
 ---
 

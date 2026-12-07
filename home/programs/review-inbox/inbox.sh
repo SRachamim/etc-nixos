@@ -6,8 +6,8 @@
 # where kind is `review` (a new request) or `fixes` (the author addressed
 # an earlier review) and eventKey identifies the event across polls.
 #
-# Each PR gets a tmux window `feature-<id>` in REVIEW_INBOX_SESSION running
-# a Claude session named `feature-<id>` with a session ID kept in prs.tsv.
+# Each PR gets a tmux window `review-<id>` in REVIEW_INBOX_SESSION running
+# a Claude session named `review-<id>` with a session ID kept in prs.tsv.
 # A fixes event goes to the same conversation: typed into the open window,
 # or resumed in a new window when it was closed. At most
 # REVIEW_INBOX_MAX_OPEN windows are open; the rest wait for a later poll.
@@ -76,7 +76,7 @@ plan() {
       {
         arg = ($3 != "" ? $3 : $2)
         if (!($1 in sid)) action = "new"
-        else if (("feature-" $1) in open) action = "send"
+        else if (("review-" $1) in open) action = "send"
         else action = "resume"
         print action, $1, arg, $5, $6, ($1 in sid ? sid[$1] : "-")
         acted[$1]
@@ -91,7 +91,7 @@ uuid() {
 }
 
 open_windows() {
-  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep -c '^feature-' || true
+  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep -c '^review-' || true
 }
 
 # A window whose claude fails stays open with the exit status, instead of
@@ -112,7 +112,7 @@ spawn_window() {
 }
 
 window_id() {
-  tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="feature-$1" '$2 == n { print $1; exit }'
+  tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="review-$1" '$2 == n { print $1; exit }'
 }
 
 # Every real poll leaves one polls.tsv row, even when it fails midway; the
@@ -160,7 +160,7 @@ poll() {
   : >"$queue.tmp"
   local action id arg key src sid name prompt now
   while IFS=$'\t' read -r action id arg key src sid; do
-    name=feature-$id
+    name=review-$id
     prompt="/prepare-review-g $arg"
     now=$(date +%s)
     case $action in
@@ -206,7 +206,7 @@ open_pr() {
     tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
   wid=$(window_id "$id")
   if [ -z "$wid" ]; then
-    spawn_window "feature-$id" "claude --resume $sid"
+    spawn_window "review-$id" "claude --resume $sid"
     wid=$(window_id "$id")
   fi
   tmux switch-client -t "$wid"
@@ -216,7 +216,7 @@ list() {
   [ -s "$prs" ] || return 0
   local id sid src epoch arg
   while IFS=$'\t' read -r id sid src epoch arg; do
-    printf '%s\tfeature-%s\t%s\t%s\t%s\n' "$(date -d "@$epoch" '+%F %R')" "$id" "$src" "$sid" "$arg"
+    printf '%s\treview-%s\t%s\t%s\t%s\n' "$(date -d "@$epoch" '+%F %R')" "$id" "$src" "$sid" "$arg"
   done <"$prs"
 }
 

@@ -40,7 +40,7 @@ Some workflows set a fixed title that replaces the `<branch>: <title>` format:
 | Workflow | Title | Set by |
 |----------|-------|--------|
 | **review-pr-g** | `review-<work item id>` (the PR's lowest linked work item ID), else `review-pr-<PR id>` | The `name-review-session` prompt-submit hook, when the prompt passes a PR ID or URL |
-| **prepare-review-g** (review-inbox) | `feature-<PR id>`, one conversation for every review round of the PR | `review-inbox`, through `claude --name` when it opens the conversation |
+| **prepare-review-g** (review-inbox) | `review-<PR id>`, one conversation for every review round of the PR | `review-inbox`, through `claude --name` when it opens the conversation |
 
 Don't add a branch prefix to these titles, and don't rename the conversation afterwards.
 

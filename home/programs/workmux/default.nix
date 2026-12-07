@@ -75,10 +75,11 @@ in
     # workmux's own injection would override the themed format.
     status_format = false;
     # Grouped by project, the header already names the repo, so each row
-    # leads with its branch. {primary} hides `main`/`master` behind the
-    # session or project name.
+    # leads with its tmux window name: a worktree's window carries its
+    # branch slug, and review-inbox's windows (all in one checkout, so one
+    # branch) carry review-<PR id>.
     sidebar.templates.grouped.tiles = [
-      "{git_branch} {pane_suffix} {fill} {pr_number} {pr_checks} {elapsed}"
+      "{window} {pane_suffix} {fill} {pr_number} {pr_checks} {elapsed}"
       "{pane_title} {fill} {git_stats}"
     ];
 

@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Run the review step of the review pipeline unattended and stop with the raw findings. The user then reviews the PR themselves, adds their own notes with `/triage-finding-g <note>`, and continues with `/draft-review-g` and `/submit-review-g <verdict>` in the same conversation.
 
-`review-inbox` (`home/programs/review-inbox/`) keeps one conversation per PR, named `feature-<PR id>`, in a tmux window of the same name. It sends this skill for the first review request and again for each follow-up saying the author addressed the review, so every round of a PR lands in one conversation, as **review-pr-fixes-g** requires. The windows show up in the workmux dashboard and the review-inbox history TUI, which derives each PR's status from the last review command in its conversation.
+`review-inbox` (`home/programs/review-inbox/`) keeps one conversation per PR, named `review-<PR id>`, in a tmux window of the same name. It sends this skill for the first review request and again for each follow-up saying the author addressed the review, so every round of a PR lands in one conversation, as **review-pr-fixes-g** requires. The windows show up in the workmux dashboard and the review-inbox history TUI, which derives each PR's status from the last review command in its conversation.
 
 ## Input
 

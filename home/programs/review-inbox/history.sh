@@ -87,7 +87,7 @@ header() {
   fi
 
   local open
-  open=$(tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -c '^feature-' || true)
+  open=$(tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -c '^review-' || true)
   printf ' · %s/%s windows\n' "$open" "$REVIEW_INBOX_MAX_OPEN"
   printf '\033[2m%-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
     OPENED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
@@ -135,9 +135,9 @@ rows() {
     done >"$tmp/phases.tsv"
 
   # Windows whose claude exited with an error (kept open by review-inbox).
-  tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep '^feature-' |
+  tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep '^review-' |
     while read -r w; do
-      tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:$w" | grep -q 'claude exited with status' && echo "${w#feature-}"
+      tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:$w" | grep -q 'claude exited with status' && echo "${w#review-}"
     done >"$tmp/failed.txt" || true
 
   jq -r '.[] | "\(.repository.id) \(.pullRequestId)"' "$tmp/all.json" |
@@ -169,8 +169,8 @@ rows() {
     | "https://dev.azure.com/\($org)/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\($id)" as $url
     | ($wis[$id] // []) as $items
     | ($tracked[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
-    | (if $agents["feature-\($id)"] then
-         ($agents["feature-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
+    | (if $agents["review-\($id)"] then
+         ($agents["review-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
          | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
        elif $tracked[$id] then "closed" else "–" end) as $agent
     # Lifecycle: queued → starting → reviewing → to triage ⇄ triaging →
@@ -240,9 +240,9 @@ preview() {
     printf '\n\033[1mReview rounds\033[0m\n'
     awk -F'\t' -v id="$id" '$1 == id && $4 != "mark" { printf "  %s  %s  %s\n", strftime("%m-%d %H:%M", $3), ($4 == "" ? "round" : $4), $2 }' "$events"
     awk -F'\t' -v id="$id" '$1 == id { print "\nSession  " $2; if ($5 ~ /slack\.com/) print "Slack    " $5 }' "$prs"
-    if tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -qx "feature-$id"; then
-      printf '\n\033[1mAgent (feature-%s)\033[0m\n' "$id"
-      tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:feature-$id" | grep -v '^[[:space:]]*$' | tail -15
+    if tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -qx "review-$id"; then
+      printf '\n\033[1mAgent (review-%s)\033[0m\n' "$id"
+      tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:review-$id" | grep -v '^[[:space:]]*$' | tail -15
     fi
   fi
 }

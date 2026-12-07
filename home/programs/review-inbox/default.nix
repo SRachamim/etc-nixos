@@ -1,6 +1,6 @@
 # review-inbox: pull-based PR reviews. Polls Slack for review requests
 # and "fixes addressed" follow-ups (PRs not sent via Slack are ignored), and keeps one Claude conversation per
-# PR (tmux window and session `feature-<id>`) running /prepare-review-g,
+# PR (tmux window and session `review-<id>`) running /prepare-review-g,
 # so drafted reviews wait in `workmux dashboard` for /submit-review-g.
 #
 # Each source is a separate command printing <prId> TAB <prUrl> TAB

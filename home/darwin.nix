@@ -1,6 +1,6 @@
 { config, pkgs, lib, ... }:
 let
-  cursorCli = "/Applications/Cursor.app/Contents/Resources/app/bin/cursor";
+  cursorCli = "/Applications/Grok Build.app/Contents/Resources/app/bin/cursor";
 
   cursorExtensions = [
     "asvetliakov.vscode-neovim"
@@ -28,7 +28,7 @@ in
   # Homebrew binaries are not on the Nix-managed PATH by default; sessionPath
   # covers brew tools after a new login shell.
   home.sessionPath = [
-    "/Applications/Cursor.app/Contents/Resources/app/bin"
+    "/Applications/Grok Build.app/Contents/Resources/app/bin"
     "/opt/homebrew/bin"
     "/opt/homebrew/sbin"
   ];

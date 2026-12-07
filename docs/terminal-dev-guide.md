@@ -141,6 +141,15 @@ done; a later follow-up resumes the conversation.
   (default 600) while a tmux server runs; it logs to `~/Library/Logs/review-inbox.log`.
 - `review-inbox poll --dry-run` lists what the next poll would do
   (`new`, `send`, `resume`).
+- `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
+  poll, next poll, open windows), then every PR review-inbox opened plus the PRs
+  you voted on in ADO within `history.days`, newest first, with work items,
+  author, review rounds, status and agent state. The preview shows reviewers'
+  votes, author pushes, round times and the agent's last lines. `enter` jumps to
+  the PR's window (resuming a closed conversation; PRs without one open in the
+  browser), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
+  and `^r` refreshes; it also refreshes every 30s.
+- `review-inbox open <id>` jumps to a PR's window the same way.
 - `review-inbox list` shows the PRs with a conversation and their session IDs
   (`~/.local/state/review-inbox/prs.tsv`; handled events in `events.tsv`).
 
@@ -188,6 +197,7 @@ worktree. Set `CTX_BROWSER` to use a browser other than Google Chrome.
 | Ghostty | (none for splits) | Terminal rendering; passes keys through |
 | tmux | `Ctrl+b` prefix, then key | Pane/window/session management |
 | workmux dashboard | `Ctrl+b g`, then its keys | Agent overview (popup) |
+| review-inbox history | `Ctrl+b v`, then its keys | PR review history (popup) |
 | Neovim | `<leader>*`, `gd`, `Ctrl+w h/j/k/l` | Editor, LSP, Telescope |
 | Claude Code | `/commands`, vim mode in input | Agent chat |
 | TUIs (lazygit, fzf, atuin) | Each app's defaults | Git, search, history |
@@ -238,6 +248,7 @@ keys.
 | `Ctrl+b Ctrl+s` | resurrect | Save the session layout |
 | `Ctrl+b Ctrl+r` | resurrect | Restore the saved layout |
 | `Ctrl+b g` | workmux | Dashboard popup (all agents, diffs, jump to one) |
+| `Ctrl+b v` | review-inbox | Review history popup (poller status, every reviewed PR, jump to its agent) |
 | `Ctrl+b a` | workmux | Jump to the agent that finished or waits for input; repeat to cycle |
 | `Ctrl+b A` | workmux | Toggle between the current and the previous agent |
 | `Ctrl+b Ctrl+t` | workmux | Toggle the agent status sidebar |

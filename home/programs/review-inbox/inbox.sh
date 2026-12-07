@@ -15,7 +15,7 @@
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
-events=$state_dir/events.tsv # prId TAB eventKey TAB epoch
+events=$state_dir/events.tsv # prId TAB eventKey TAB epoch TAB action (new/send/resume/mark)
 polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followedUp TAB result
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
@@ -26,6 +26,8 @@ Usage: review-inbox <command>
 
   poll [--dry-run]  Open or feed review conversations (--dry-run: list the actions)
   list              Show the PRs with a review conversation
+  open <prId>       Focus the PR's window, resuming its conversation if it was closed
+  history           Browse the review history (TUI)
 USAGE
 }
 
@@ -171,9 +173,28 @@ poll() {
         slots=$((slots - 1))
         ;;
     esac
-    printf '%s\t%s\t%s\n' "$id" "$key" "$now" >>"$events"
+    printf '%s\t%s\t%s\t%s\n' "$id" "$key" "$now" "$action" >>"$events"
     [ "$action" = mark ] || log "$action $name from $src ($key)"
   done < <(plan)
+}
+
+# Focus the PR's window from the current tmux client; reopen the
+# conversation with claude --resume when its window was closed.
+open_pr() {
+  local id=$1 sid wid
+  sid=$(awk -F'\t' -v id="$id" '$1 == id { print $2; exit }' "$prs" 2>/dev/null)
+  if [ -z "$sid" ]; then
+    echo "review-inbox: no review conversation for PR $id" >&2
+    return 1
+  fi
+  tmux has-session -t "=$session" 2>/dev/null ||
+    tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
+  wid=$(window_id "$id")
+  if [ -z "$wid" ]; then
+    spawn_window "feature-$id" "claude --resume $sid"
+    wid=$(window_id "$id")
+  fi
+  tmux switch-client -t "$wid"
 }
 
 list() {
@@ -187,5 +208,7 @@ list() {
 case ${1:-} in
   poll) poll "${2:-}" ;;
   list) list ;;
+  open) open_pr "${2:?usage: review-inbox open <prId>}" ;;
+  history) shift; exec review-inbox-history "$@" ;;
   *) usage; exit 2 ;;
 esac

@@ -33,6 +33,8 @@ let
     ]
   );
 
+  label = "org.nix-community.home.review-inbox";
+
   sources = {
     ado = source "ado" (with pkgs; [ coreutils curl jq ]) {
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
@@ -60,9 +62,26 @@ let
       REVIEW_INBOX_SESSION = cfg.tmuxSession;
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
       REVIEW_INBOX_WINDOW_PATH = userPath;
-      REVIEW_INBOX_LABEL = "org.nix-community.home.review-inbox";
+      REVIEW_INBOX_LABEL = label;
     };
     text = builtins.readFile ./inbox.sh;
+  };
+  history = pkgs.writeShellApplication {
+    name = "review-inbox-history";
+    runtimeInputs = with pkgs; [ coreutils curl findutils fzf gawk gnugrep jq config.programs.tmux.package ];
+    runtimeEnv = {
+      REVIEW_INBOX_BIN = lib.getExe inbox;
+      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
+      REVIEW_INBOX_ADO_PROJECT = cfg.ado.project;
+      REVIEW_INBOX_HISTORY_DAYS = toString cfg.history.days;
+      REVIEW_INBOX_INTERVAL = toString cfg.interval;
+      REVIEW_INBOX_LABEL = label;
+      REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
+      REVIEW_INBOX_SESSION = cfg.tmuxSession;
+    };
+    # history.sh sources ~/.secrets for the ADO token.
+    excludeShellChecks = [ "SC1090" ];
+    text = builtins.readFile ./history.sh;
   };
 in
 {
@@ -109,6 +128,12 @@ in
       description = "Seconds between scheduled polls (launchd, macOS).";
     };
 
+    history.days = mkOption {
+      type = types.ints.positive;
+      default = 14;
+      description = "How far back the history TUI lists PRs you voted on in ADO.";
+    };
+
     tmuxSession = mkOption {
       type = types.str;
       default = "reviews";
@@ -117,7 +142,13 @@ in
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [
-    { home.packages = [ inbox ]; }
+    {
+      home.packages = [ inbox history ];
+      programs.tmux.extraConfig = ''
+        # --- review-inbox ---
+        bind v display-popup -E -w 90% -h 80% "review-inbox history"
+      '';
+    }
 
     # A poll without a running tmux server does nothing, so windows don't
     # pile up while no terminal is open. TMUX_TMPDIR pins the socket

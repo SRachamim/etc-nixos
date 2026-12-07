@@ -238,26 +238,41 @@ preview() {
   repo=$(jq -r .repository.id <<<"$json")
   iterations=$(ado "https://dev.azure.com/$org/$project/_apis/git/repositories/$repo/pullRequests/$id/iterations?api-version=7.1" | jq .count) || iterations="?"
 
+  # Same palette as the list's STATUS column: green approved, yellow
+  # waiting, red rejected, magenta merged, cyan branches, dim labels.
   jq -r --arg me "$me" --arg pushes "$iterations" '
-    def vote: {"10": "approved", "5": "approved with suggestions", "0": "no vote", "-5": "waiting for author", "-10": "rejected"}[tostring] // tostring;
-    "\u001b[1m\(.title)\u001b[0m",
+    def c($code): "\u001b[\($code)m\(.)\u001b[0m";
+    def dim: c("2");
+    def vote: {"10": ("approved" | c("32")), "5": ("approved with suggestions" | c("32")),
+               "0": ("no vote" | c("2")), "-5": ("waiting for author" | c("33")),
+               "-10": ("rejected" | c("31"))}[tostring] // tostring;
+    def status: {"active": "active" | c("36"), "completed": "merged" | c("35"),
+                 "abandoned": "abandoned" | c("90")}[.] // .;
+    (.title | c("1")),
     "",
-    "Author   \(.createdBy.displayName)",
-    "Branch   \(.sourceRefName | sub("refs/heads/"; "")) → \(.targetRefName | sub("refs/heads/"; ""))",
-    "Status   \(.status)\(if .isDraft then " (draft)" else "" end)",
-    "Pushes   \($pushes) iteration(s)",
+    "\("Author" | dim)   \(.createdBy.displayName | c("1"))",
+    "\("Branch" | dim)   \(.sourceRefName | sub("refs/heads/"; "") | c("36")) \("→" | dim) \(.targetRefName | sub("refs/heads/"; "") | c("36;1"))",
+    "\("Status" | dim)   \(.status | status)\(if .isDraft then " (draft)" | c("90") else "" end)",
+    "\("Pushes" | dim)   \($pushes | c("1")) iteration(s)",
     "",
-    "\u001b[1mReviewers\u001b[0m",
-    (.reviewers[]? | "  \(if .id == $me then "▸" else " " end) \(.displayName | .[0:32])\(" " * ([34 - (.displayName | .[0:32] | length), 0] | max))\(.vote | vote)\(if .isRequired then " (required)" else "" end)")
+    ("Reviewers" | c("1;4")),
+    (.reviewers[]? | (.displayName | .[0:32]) as $name
+      | "  \(if .id == $me then "▸" | c("35;1") else " " end) \(if .id == $me then $name | c("1") else $name end)\(" " * ([34 - ($name | length), 0] | max))\(.vote | vote)\(if .isRequired then " required" | c("2") else "" end)")
   ' <<<"$json"
 
   if awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$prs" 2>/dev/null; then
-    printf '\n\033[1mReview rounds\033[0m\n'
-    awk -F'\t' -v id="$id" '$1 == id && $4 != "mark" { printf "  %s  %s  %s\n", strftime("%m-%d %H:%M", $3), ($4 == "" ? "round" : $4), $2 }' "$events"
-    awk -F'\t' -v id="$id" '$1 == id { print "\nSession  " $2; if ($5 ~ /slack\.com/) print "Slack    " $5 }' "$prs"
+    printf '\n\033[1;4mReview rounds\033[0m\n'
+    awk -F'\t' -v id="$id" '$1 == id && $4 != "mark" {
+      printf "  \033[2m%s\033[0m  \033[33m%-7s\033[0m \033[2m%s\033[0m\n", strftime("%m-%d %H:%M", $3), ($4 == "" ? "round" : $4), $2 }' "$events"
+    awk -F'\t' -v id="$id" '$1 == id {
+      printf "\n\033[2mSession\033[0m  %s\n", $2
+      if ($5 ~ /slack\.com/) printf "\033[2mSlack\033[0m    \033[34m%s\033[0m\n", $5 }' "$prs"
     if tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -qx "review-$id"; then
-      printf '\n\033[1mAgent (review-%s)\033[0m\n' "$id"
-      tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:review-$id" | grep -v '^[[:space:]]*$' | tail -15
+      printf '\n\033[1;4mAgent (review-%s)\033[0m\n' "$id"
+      # -e keeps the agent's own colours; drop lines that are blank once
+      # the escape codes are stripped.
+      tmux capture-pane -p -e -t "=$REVIEW_INBOX_SESSION:review-$id" |
+        awk '{ t = $0; gsub(/\033\[[0-9;:]*[A-Za-z]/, "", t); if (t ~ /[^[:space:]]/) print }' | tail -15
     fi
   fi
 }

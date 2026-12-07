@@ -122,12 +122,16 @@ rows() {
   local me tmp
   me=$(ado_me)
   tmp=$(mktemp -d)
+  mkdir -p "$tmp/pr" "$tmp/wi"
   touch "$prs" "$events" "$queue" "$addressed"
 
   # Only PRs that reached the user through Slack (opened or waiting for a
   # window); ADO is just the detail source.
   { awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs"; cut -f1 "$queue" "$addressed"; } | sort -u |
-    xargs -r -P8 -n1 "$self" _pr | jq -s . >"$tmp/all.json"
+    xargs -r -P8 -I{} "$self" _pr {} "$tmp/pr"
+  # Parallel fetches each write their own file: PR JSON is larger than a
+  # pipe's atomic write, so sharing stdout would interleave documents.
+  find "$tmp/pr" -name '*.json' -size +0 -exec cat {} + | jq -s . >"$tmp/all.json"
 
   # <prId> TAB <last review command> TAB <its arguments>, from the transcript.
   awk -F'\t' '$3 ~ /^slack/ { print $1, $2 }' "$prs" |
@@ -142,7 +146,8 @@ rows() {
     done >"$tmp/failed.txt" || true
 
   jq -r '.[] | "\(.repository.id) \(.pullRequestId)"' "$tmp/all.json" |
-    xargs -r -P8 -n2 "$self" _wi >"$tmp/wi.tsv"
+    xargs -r -P8 -n2 "$self" _wi "$tmp/wi"
+  find "$tmp/wi" -type f -exec cat {} + >"$tmp/wi.tsv" 2>/dev/null || true
 
   tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W	#{@workmux_status}' 2>/dev/null >"$tmp/windows.tsv" || true
 
@@ -316,8 +321,8 @@ case ${1:-} in
   header) header ;;
   preview) preview "${2:?}" ;;
   focus) focus "${2:?}" "${3:?}" ;;
-  _pr) pr_json "${2:?}" ;;
-  _wi) pr_workitems "${2:?}" "${3:?}" ;;
+  _pr) mkdir -p "${3:?}"; pr_json "${2:?}" >"$3/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
+  _wi) mkdir -p "${2:?}"; pr_workitems "${3:?}" "${4:?}" >"$2/$4.tsv" ;;
   _open) shift; read -ra urls <<<"$*"; open_urls "${urls[@]}" ;;
   _ticker) ticker "${2:?}" ;;
   _poll) poll_now "${2:?}" ;;

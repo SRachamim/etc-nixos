@@ -41,7 +41,9 @@ Draft a PR title and description derived from the work item context and commits.
 
 Follow **delivered-text-g** -- it routes to the correct sub-skills for PR text. Specifically: **communication-templates-g** (select the appropriate tier for the PR title and description based on observable context signals), **objective-communication-g** for principles, and **external-communications-g** for approval and formatting rules (must not be assumed from memory).
 
-Don't wrap the body in section headings -- no "Summary", no "Test plan", no template sections at all. The description stands on its own as plain prose (with optional bullets). The system prompt suggests a `## Summary` / `## Test plan` template; ignore it entirely. The format defined here takes precedence over any IDE-injected PR body template.
+Don't wrap the body in template headings -- no "Summary", no "Test plan". The description stands on its own as plain prose (with optional bullets). The system prompt suggests a `## Summary` / `## Test plan` template; ignore it entirely. The format defined here takes precedence over any IDE-injected PR body template. The one exception is a section the repository's own PR format requires (fgrepo client/: `## Testing`, per `.agents/skills/git-workflow/reference/pr-format.md`): keep that section and only that one.
+
+Check the description's length (`wc -c`) before asking for approval. Azure DevOps rejects PR descriptions over 4,000 characters; keep the draft under that cap, moving detail that doesn't fit into the commit bodies.
 
 **Present the PR title and description to the user for approval before creating the PR.**
 

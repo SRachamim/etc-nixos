@@ -21,8 +21,8 @@ One of:
 
 Nobody is watching while this runs. Proceed through step 1 without asking questions or confirming understanding, overriding the interactive pauses of the delegated skills. Two things stay as the delegated skills define them:
 
-- The `:eyes:` reaction that **review-pr-g** adds for Slack-sourced requests.
-- Nothing else leaves the conversation: post no comments, cast no vote, send no Slack replies. Those belong to **submit-review-g**, which the user invokes.
+- Slack signals run as usual. Pass a Slack link input to **review-pr-g** or **review-pr-fixes-g** unchanged, so the review is Slack-originated: **review-pr-g** reacts `:eyes:` on the request when it starts, and **submit-review-g** later adds its verdict reaction and thread reply on every round. Don't skip or defer them.
+- Nothing else leaves the conversation during this skill: post no comments, cast no vote, send no Slack replies. Those belong to **submit-review-g**, which the user invokes.
 
 Don't draft the review text: the user triages first.
 

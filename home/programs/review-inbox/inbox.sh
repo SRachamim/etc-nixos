@@ -89,6 +89,13 @@ open_windows() {
   tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep -c '^feature-' || true
 }
 
+# A window whose claude fails stays open with the exit status, instead of
+# vanishing before anyone sees why.
+keep_on_failure() {
+  # shellcheck disable=SC2016 # expands in the window's shell, not here
+  printf '%s || { s=$?; printf "\\nclaude exited with status %%s. Press Enter to close.\\n" "$s"; read -r _; }' "$1"
+}
+
 window_id() {
   tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="feature-$1" '$2 == n { print $1; exit }'
 }
@@ -128,10 +135,10 @@ poll() {
           sid=$(uuid)
           printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
           tmux new-window -d -t "=$session:" -n "$name" -c "$REVIEW_INBOX_REPO" \
-            "exec claude --session-id $sid --name $name '$prompt'"
+            "$(keep_on_failure "claude --session-id $sid --name $name '$prompt'")"
         else
           tmux new-window -d -t "=$session:" -n "$name" -c "$REVIEW_INBOX_REPO" \
-            "exec claude --resume $sid '$prompt'"
+            "$(keep_on_failure "claude --resume $sid '$prompt'")"
         fi
         slots=$((slots - 1))
         ;;

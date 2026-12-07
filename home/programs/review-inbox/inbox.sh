@@ -17,6 +17,7 @@ state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
 events=$state_dir/events.tsv # prId TAB eventKey TAB epoch TAB action (new/send/resume/mark)
 polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followedUp TAB result
+lock=$state_dir/polling      # PID of the running poll
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
 
@@ -119,6 +120,7 @@ window_id() {
 poll_start=0 poll_trigger=manual poll_opened=0 poll_followed=0 poll_result=
 record_poll() {
   local code=$1
+  rm -f "$lock"
   [ -n "$poll_result" ] || poll_result=$([ "$code" = 0 ] && echo ok || echo "exit-$code")
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$poll_start" "$(date +%s)" "$poll_trigger" \
     "$poll_opened" "$poll_followed" "$poll_result" >>"$polls"
@@ -133,6 +135,13 @@ poll() {
     plan
     return
   fi
+
+  # A scheduled and a manual poll at once would open the same PRs twice.
+  if [ -s "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then
+    log "another poll is running (PID $(cat "$lock")); skipping"
+    return
+  fi
+  echo $$ >"$lock"
 
   poll_start=$(date +%s)
   [ "${XPC_SERVICE_NAME:-}" != "$REVIEW_INBOX_LABEL" ] || poll_trigger=launchd

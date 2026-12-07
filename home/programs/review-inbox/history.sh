@@ -44,7 +44,10 @@ header() {
   local now loaded state="" interval=$REVIEW_INBOX_INTERVAL
   now=$(date +%s)
   if loaded=$(launchctl print "gui/$(id -u)/$REVIEW_INBOX_LABEL" 2>/dev/null); then
-    grep -q '^[[:space:]]*state = running' <<<"$loaded" && state=" (polling now)"
+    grep -q '^[[:space:]]*state = running' <<<"$loaded" && state=" · polling…"
+    if [ -z "$state" ] && [ -s "$state_dir/polling" ] && kill -0 "$(cat "$state_dir/polling")" 2>/dev/null; then
+      state=" · polling…"
+    fi
     printf '\033[32m●\033[0m polling every %s%s' "$(ago "$interval")" "$state"
   else
     printf '\033[31m○\033[0m poller not loaded'
@@ -133,18 +136,19 @@ rows() {
     | "https://dev.azure.com/\($org)/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\($id)" as $url
     | ($wis[$id] // []) as $items
     | ($tracked[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
+    | (if $agents["feature-\($id)"] then
+         ($agents["feature-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
+         | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
+       elif $tracked[$id] then "closed" else "–" end) as $agent
     | (if .status == "completed" then ("merged" | pad(17) | color("35"))
        elif .status == "abandoned" then ("abandoned" | pad(17) | color("90"))
+       elif ($agent | test("working|waiting|open")) then ("reviewing…" | pad(17) | color("33;1"))
        elif $vote == 10 then ("approved" | pad(17) | color("32"))
        elif $vote == 5 then ("approved, sugg." | pad(17) | color("32"))
        elif $vote == -5 then ("waiting author" | pad(17) | color("33"))
        elif $vote == -10 then ("rejected" | pad(17) | color("31"))
        elif .isDraft then ("draft" | pad(17) | color("90"))
        else ("to review" | pad(17) | color("36")) end) as $status
-    | (if $agents["feature-\($id)"] then
-         ($agents["feature-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
-         | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
-       elif $tracked[$id] then "closed" else "–" end) as $agent
     | [ $when, $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),
         (($tracked[$id].arg // "") | if test("slack\\.com") then . else "-" end),
@@ -208,6 +212,18 @@ open_urls() {
   done
 }
 
+# ^p: poll now, show "polling…" while it runs, then reload so the new
+# review windows appear at once (their reviews still running).
+poll_now() {
+  local port=$1 pid
+  nohup "$REVIEW_INBOX_BIN" poll >/dev/null 2>&1 &
+  pid=$!
+  sleep 0.5
+  curl -fsS -XPOST "localhost:$port" -d "transform-header($self header)" >/dev/null 2>&1 || true
+  wait "$pid" || true
+  curl -fsS -XPOST "localhost:$port" -d "reload-sync($self rows)+transform-header($self header)" >/dev/null 2>&1 || true
+}
+
 # Posts a refresh to the running fzf every 30s; stops when fzf is gone.
 ticker() {
   local action="reload-sync($self rows)+transform-header($self header)"
@@ -231,7 +247,7 @@ tui() {
     --bind "ctrl-o:execute-silent(open {2})" \
     --bind "ctrl-w:execute-silent($self _open {3})" \
     --bind "ctrl-s:execute-silent($self _open {4})" \
-    --bind "ctrl-p:execute-silent(nohup $REVIEW_INBOX_BIN poll >/dev/null 2>&1 &)+transform-header($self header)" \
+    --bind "ctrl-p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "ctrl-r:reload-sync($self rows)+transform-header($self header)" \
     --bind 'esc:abort' || true
 }
@@ -246,5 +262,6 @@ case ${1:-} in
   _wi) pr_workitems "${2:?}" "${3:?}" ;;
   _open) shift; read -ra urls <<<"$*"; open_urls "${urls[@]}" ;;
   _ticker) ticker "${2:?}" ;;
+  _poll) poll_now "${2:?}" ;;
   *) echo "usage: review-inbox history [rows|header|preview <prId>|focus <prId> <prUrl>]" >&2; exit 2 ;;
 esac

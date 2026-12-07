@@ -147,7 +147,9 @@ done; a later follow-up resumes the conversation.
   author, review rounds, status and agent state. The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
   the PR's window (resuming a closed conversation), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
-  and `^r` refreshes; it also refreshes every 30s.
+  (the status line shows `polling…`, and new windows appear as soon as it ends,
+  with `reviewing…` while their agent works) and `^r` refreshes; it also
+  refreshes every 30s.
 - `review-inbox open <id>` jumps to a PR's window the same way.
 - `review-inbox list` shows the PRs with a conversation and their session IDs
   (`~/.local/state/review-inbox/prs.tsv`; handled events in `events.tsv`).

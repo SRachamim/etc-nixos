@@ -77,6 +77,12 @@ in
       description = "Most review windows open at once; further requests wait for a later poll.";
     };
 
+    interval = mkOption {
+      type = types.ints.positive;
+      default = 600;
+      description = "Seconds between scheduled polls (launchd, macOS).";
+    };
+
     tmuxSession = mkOption {
       type = types.str;
       default = "reviews";
@@ -84,7 +90,23 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    home.packages = [ inbox ];
-  };
+  config = lib.mkIf cfg.enable (lib.mkMerge [
+    { home.packages = [ inbox ]; }
+
+    # A poll without a running tmux server does nothing, so windows don't
+    # pile up while no terminal is open. TMUX_TMPDIR pins the socket
+    # directory so the agent reaches the same server as the terminal.
+    (lib.mkIf pkgs.stdenv.isDarwin {
+      launchd.agents.review-inbox = {
+        enable = true;
+        config = {
+          ProgramArguments = [ (lib.getExe inbox) "poll" ];
+          StartInterval = cfg.interval;
+          EnvironmentVariables.TMUX_TMPDIR = "/private/tmp";
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/review-inbox.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/review-inbox.log";
+        };
+      };
+    })
+  ]);
 }

@@ -127,6 +127,8 @@ Open `workmux dashboard` (`Ctrl+b g`), pick a finished `pr-<id>` row, read the
 draft (`p` to peek, `Enter` to jump), and finish with
 `/submit-review-g approve|comment|suggest|reject`. Close the window yourself.
 
+- A launchd agent polls every `interval` seconds (default 600) while a tmux
+  server runs; it logs to `~/Library/Logs/review-inbox.log`.
 - `review-inbox poll --dry-run` lists what the next poll would open.
 - `review-inbox list` shows the requests opened so far
   (`~/.local/state/review-inbox/seen.tsv`; delete a line to reopen that PR).

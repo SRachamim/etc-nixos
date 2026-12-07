@@ -132,8 +132,9 @@ reacts `:eyes:`. Slack search needs the `search:read` scope on
 `SLACK_MCP_XOXP_TOKEN`; without it only the threads review-inbox opened itself
 are watched, so no new reviews open. At most `maxOpen` windows are open at a time.
 
-Open `workmux dashboard` (`Ctrl+b g`), pick a finished `feature-<id>` row, read
-the draft (`p` to peek, `Enter` to jump), and finish with
+The agent stops with the raw findings. Jump to the window (from `Ctrl+b v` or
+`workmux dashboard`), review the PR yourself, add your notes with
+`/triage-finding-g <note>`, then run `/draft-review-g` and
 `/submit-review-g approve|comment|suggest|reject`. Close the window when you're
 done; a later follow-up resumes the conversation.
 
@@ -144,7 +145,13 @@ done; a later follow-up resumes the conversation.
 - `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
   poll, next poll, open windows), then every PR review-inbox opened from Slack,
   newest first, with target branch, work items,
-  author, review rounds, status and agent state. The preview shows reviewers'
+  author, review rounds, status and agent state. STATUS follows the review:
+  `queued` (waiting for a free window), `starting`, `reviewing` /
+  `re-reviewing`, `to triage` (your turn: `/triage-finding-g`), `triaging`,
+  `drafting`, `drafted` (ready for `/submit-review-g`), `submitting`, then your
+  verdict (`approved`, `suggested`, `commented`, `waiting author`, `rejected`)
+  and `merged` / `abandoned`; off the path: `needs input` (permission prompt),
+  `paused` (window closed before submitting), `failed` (claude exited). The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
   the PR's window (resuming a closed conversation), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,

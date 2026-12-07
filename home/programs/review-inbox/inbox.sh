@@ -18,6 +18,7 @@ prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slack
 events=$state_dir/events.tsv # prId TAB eventKey TAB epoch TAB action (new/send/resume/mark)
 polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followedUp TAB result
 lock=$state_dir/polling      # PID of the running poll
+queue=$state_dir/queue.tsv   # prId TAB prompt argument TAB source: waiting for a free window (last poll)
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
 
@@ -156,6 +157,7 @@ poll() {
     tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
 
   local slots=$((REVIEW_INBOX_MAX_OPEN - $(open_windows)))
+  : >"$queue.tmp"
   local action id arg key src sid name prompt now
   while IFS=$'\t' read -r action id arg key src sid; do
     name=feature-$id
@@ -169,7 +171,10 @@ poll() {
         poll_followed=$((poll_followed + 1))
         ;;
       resume | new)
-        [ "$slots" -gt 0 ] || continue
+        if [ "$slots" -le 0 ]; then
+          printf '%s\t%s\t%s\n' "$id" "$arg" "$src" >>"$queue.tmp"
+          continue
+        fi
         if [ "$action" = new ]; then
           sid=$(uuid)
           printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
@@ -185,6 +190,7 @@ poll() {
     printf '%s\t%s\t%s\t%s\n' "$id" "$key" "$now" "$action" >>"$events"
     [ "$action" = mark ] || log "$action $name from $src ($key)"
   done < <(plan)
+  mv "$queue.tmp" "$queue"
 }
 
 # Focus the PR's window from the current tmux client; reopen the

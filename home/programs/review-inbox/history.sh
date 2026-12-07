@@ -13,6 +13,10 @@
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv
 events=$state_dir/events.tsv
+queue=$state_dir/queue.tsv
+# Claude Code keeps a session's transcript under its working directory
+# with / and . turned into -.
+transcripts=$HOME/.claude/projects/$(tr '/.' '--' <<<"$REVIEW_INBOX_REPO")
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
 self=$0
@@ -101,15 +105,40 @@ pr_workitems() {
   printf '%s\t%s\n' "$2" "$ids"
 }
 
+# The last review-pipeline command in a session's transcript and its
+# arguments: <command> TAB <args>.
+last_command() {
+  local file=$transcripts/$1.jsonl
+  [ -f "$file" ] || { printf '\t'; return; }
+  grep '"type":"user"' "$file" |
+    grep -o '<command-name>/[a-z0-9-]*-g</command-name>\\n<command-args>[^<]*' |
+    grep -E '/(prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review)-g<' |
+    tail -1 |
+    sed -E 's|<command-name>/([a-z0-9-]*)</command-name>\\n<command-args>(.*)|\1\t\2|' || printf '\t'
+}
+
 rows() {
   local me tmp
   me=$(ado_me)
   tmp=$(mktemp -d)
-  touch "$prs" "$events"
+  touch "$prs" "$events" "$queue"
 
-  # Only PRs that reached the user through Slack; ADO is just the detail source.
-  awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs" | sort -u |
+  # Only PRs that reached the user through Slack (opened or waiting for a
+  # window); ADO is just the detail source.
+  { awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs"; cut -f1 "$queue"; } | sort -u |
     xargs -r -P8 -n1 "$self" _pr | jq -s . >"$tmp/all.json"
+
+  # <prId> TAB <last review command> TAB <its arguments>, from the transcript.
+  awk -F'\t' '$3 ~ /^slack/ { print $1, $2 }' "$prs" |
+    while read -r id sid; do
+      printf '%s\t%s\n' "$id" "$(last_command "$sid")"
+    done >"$tmp/phases.tsv"
+
+  # Windows whose claude exited with an error (kept open by review-inbox).
+  tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep '^feature-' |
+    while read -r w; do
+      tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:$w" | grep -q 'claude exited with status' && echo "${w#feature-}"
+    done >"$tmp/failed.txt" || true
 
   jq -r '.[] | "\(.repository.id) \(.pullRequestId)"' "$tmp/all.json" |
     xargs -r -P8 -n2 "$self" _wi >"$tmp/wi.tsv"
@@ -120,7 +149,8 @@ rows() {
     --arg me "$me" --arg org "$org" \
     --slurpfile all "$tmp/all.json" \
     --rawfile prs "$prs" --rawfile events "$events" \
-    --rawfile wi "$tmp/wi.tsv" --rawfile windows "$tmp/windows.tsv" '
+    --rawfile wi "$tmp/wi.tsv" --rawfile windows "$tmp/windows.tsv" \
+    --rawfile queue "$queue" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def link($url; $text): "\u001b]8;;\($url)\u001b\\\($text)\u001b]8;;\u001b\\";
@@ -130,6 +160,9 @@ rows() {
        | map({key: .[0][0], value: length}) | from_entries) as $rounds
     | (lines($wi) | map({key: .[0], value: ((.[1] // "") | split(",") | map(select(length > 0)))}) | from_entries) as $wis
     | (lines($windows) | map({key: .[0], value: (.[1] // "")}) | from_entries) as $agents
+    | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
+    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // "")}}) | from_entries) as $phase
+    | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
     | (.pullRequestId | tostring) as $id
     | ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
@@ -140,15 +173,30 @@ rows() {
          ($agents["feature-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
          | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
        elif $tracked[$id] then "closed" else "–" end) as $agent
-    | (if .status == "completed" then ("merged" | pad(17) | color("35"))
-       elif .status == "abandoned" then ("abandoned" | pad(17) | color("90"))
-       elif ($agent | test("working|waiting|open")) then ("reviewing…" | pad(17) | color("33;1"))
-       elif $vote == 10 then ("approved" | pad(17) | color("32"))
-       elif $vote == 5 then ("approved, sugg." | pad(17) | color("32"))
-       elif $vote == -5 then ("waiting author" | pad(17) | color("33"))
-       elif $vote == -10 then ("rejected" | pad(17) | color("31"))
-       elif .isDraft then ("draft" | pad(17) | color("90"))
-       else ("to review" | pad(17) | color("36")) end) as $status
+    # Lifecycle: queued → starting → reviewing → to triage ⇄ triaging →
+    # drafting → drafted → submitting → approved / suggested / commented /
+    # waiting author / rejected → merged / abandoned. Off the path: needs
+    # input (permission prompt), paused (window closed before submitting),
+    # failed (claude exited with an error).
+    | ($phase[$id].cmd // "") as $cmd
+    | ($agent | if test("working") then "working" elif test("waiting") then "waiting"
+                elif test("done") then "done" elif . == "open" then "open" else "none" end) as $state
+    | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["suggested", "32"]
+       elif $vote == -5 then ["waiting author", "33"] elif $vote == -10 then ["rejected", "31"]
+       elif $cmd == "submit-review-g" then ["commented", "34"] else ["to review", "36"] end) as $verdict
+    | (if .status == "completed" then ["merged", "35"]
+       elif .status == "abandoned" then ["abandoned", "90"]
+       elif $failedIds[$id] then ["failed", "31;1"]
+       elif $queued[$id] then ["queued", "90"]
+       elif $state == "waiting" then ["needs input", "33;1"]
+       elif $state == "none" then (if $cmd == "submit-review-g" or $cmd == "" then $verdict else ["paused", "90"] end)
+       elif $state == "open" or $cmd == "" then ["starting", "36"]
+       elif $cmd == "triage-finding-g" then (if $state == "working" then ["triaging", "33"] else ["to triage", "36;1"] end)
+       elif $cmd == "draft-review-g" then (if $state == "working" then ["drafting", "33"] else ["drafted", "36;1"] end)
+       elif $cmd == "submit-review-g" then (if $state == "working" then ["submitting", "33"] else $verdict end)
+       elif $state == "working" then (if ($rounds[$id] // 0) > 1 then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
+       else ["to triage", "36;1"] end) as [$label, $c]
+    | ($label | pad(17) | color($c)) as $status
     | [ $when, $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),
         (($tracked[$id].arg // "") | if test("slack\\.com") then . else "-" end),

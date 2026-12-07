@@ -62,7 +62,7 @@ let
   };
   history = pkgs.writeShellApplication {
     name = "review-inbox-history";
-    runtimeInputs = with pkgs; [ coreutils curl findutils fzf gawk gnugrep jq config.programs.tmux.package ];
+    runtimeInputs = with pkgs; [ coreutils curl findutils fzf gawk gnugrep gnused jq config.programs.tmux.package ];
     runtimeEnv = {
       REVIEW_INBOX_BIN = lib.getExe inbox;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
@@ -71,6 +71,7 @@ let
       REVIEW_INBOX_LABEL = label;
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
       REVIEW_INBOX_SESSION = cfg.tmuxSession;
+      REVIEW_INBOX_REPO = cfg.repoPath;
     };
     # history.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];

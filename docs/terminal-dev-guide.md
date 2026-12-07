@@ -137,8 +137,8 @@ the draft (`p` to peek, `Enter` to jump), and finish with
 `/submit-review-g approve|comment|suggest|reject`. Close the window when you're
 done; a later follow-up resumes the conversation.
 
-- A launchd agent polls every `interval` seconds (default 600) while a tmux
-  server runs; it logs to `~/Library/Logs/review-inbox.log`.
+- A launchd agent polls at login, after `switch`, and every `interval` seconds
+  (default 600) while a tmux server runs; it logs to `~/Library/Logs/review-inbox.log`.
 - `review-inbox poll --dry-run` lists what the next poll would do
   (`new`, `send`, `resume`).
 - `review-inbox list` shows the PRs with a conversation and their session IDs

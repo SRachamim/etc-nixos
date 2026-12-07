@@ -113,6 +113,8 @@ in
         config = {
           ProgramArguments = [ (lib.getExe inbox) "poll" ];
           StartInterval = cfg.interval;
+          # Without it the first poll waits a full interval after login or switch.
+          RunAtLoad = true;
           EnvironmentVariables.TMUX_TMPDIR = "/private/tmp";
           StandardOutPath = "${config.home.homeDirectory}/Library/Logs/review-inbox.log";
           StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/review-inbox.log";

@@ -40,6 +40,12 @@ let
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
     };
+    slack-channels = source "slack-channels" (with pkgs; [ coreutils curl gawk jq ]) {
+      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
+      REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
+      REVIEW_INBOX_SLACK_CHANNELS = lib.concatStringsSep "\n" cfg.channels.names;
+      REVIEW_INBOX_REQUIRED_TEAM = cfg.channels.requiredTeam;
+    };
     slack-threads = source "slack-threads" (with pkgs; [ coreutils curl gawk jq ]) {
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_FOLLOW_UP_DAYS = toString cfg.followUpDays;
@@ -91,6 +97,19 @@ in
     ado = {
       organization = mkOption { type = types.str; default = "FundGuard"; };
       project = mkOption { type = types.str; default = "FundGuard"; };
+    };
+
+    channels = {
+      names = mkOption {
+        type = types.listOf types.str;
+        default = [ "help-cinfra" "team-cinfra" "team-carbon" "full-stack" ];
+        description = "Slack channels whose PR posts count as review requests when the PR requires `requiredTeam`.";
+      };
+      requiredTeam = mkOption {
+        type = types.str;
+        default = "Reviewers - CInfra";
+        description = "ADO reviewer group a channel-posted PR must require to be reviewed.";
+      };
     };
 
     maxAgeDays = mkOption {

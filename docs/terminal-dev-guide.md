@@ -114,12 +114,15 @@ its own session.
 
 ### Pull-based PR reviews (review-inbox)
 
-`review-inbox poll` keeps one Claude conversation per PR, named `feature-<PR id>`
+`review-inbox poll` keeps one Claude conversation per PR, named `review-<PR id>`
 in a window of the same name in the `reviews` tmux session, and feeds it
 `/prepare-review-g`:
 
 - **Review requests**: Slack DMs and mentions from the last `maxAgeDays` that
-  link an active ADO PR still waiting for your vote. PRs that didn't reach you
+  link an active ADO PR still waiting for your vote; and PR links posted by
+  others in `channels.names` (#help-cinfra, #team-cinfra, #team-carbon,
+  #full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
+  and no other member approved for the team yet. PRs that didn't reach you
   through Slack (plain ADO reviewer assignments) are ignored.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
   fixed, addressed or is ready for re-review; and the thread author's reply after
@@ -129,8 +132,8 @@ in a window of the same name in the `reviews` tmux session, and feeds it
 
 Slack-sourced prompts carry the message link, so the review reads the thread and
 reacts `:eyes:`. Slack search needs the `search:read` scope on
-`SLACK_MCP_XOXP_TOKEN`; without it only the threads review-inbox opened itself
-are watched, so no new reviews open. At most `maxOpen` windows are open at a time.
+`SLACK_MCP_XOXP_TOKEN` for DMs and mentions; the channel scan and thread replies
+read history and work without it. At most `maxOpen` windows are open at a time.
 
 The agent stops with the raw findings. Jump to the window (from `Ctrl+b v` or
 `workmux dashboard`), review the PR yourself, add your notes with

@@ -98,6 +98,8 @@ Order commits so that earlier refactorings enable later ones. Test-addition comm
 
 When designing test or verification commits, apply the **verification-strategy-g** skill to determine which levels each requirement needs. Use the FR/NFR/AC IDs from step 2 to map each requirement to its verification levels. Assign the minimum set of levels that together achieve 100% confidence, and only include levels the workspace supports.
 
+Before planning any test or verification commit, read the testing rule of each domain the change touches (found through the domain's `AGENTS.md` or rules index, e.g. fgrepo `client/.cursor/rules/project/client-testing-standards.mdc`). Where it excludes a kind of change from tests (configuration, schema, declarative code), plan no test for that change and say so in the Notes. Sibling test files are not evidence of the current standard.
+
 When choosing between alternative approaches or orderings, apply the **decision-priorities-g** skill to select the stronger option.
 
 For each step, specify **summary fields** and **detail fields**.

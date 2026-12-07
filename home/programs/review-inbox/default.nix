@@ -20,6 +20,19 @@ let
     text = builtins.readFile ./sources/${name}.sh;
   };
 
+  # A login shell's PATH. launchd's lacks ~/.local/bin, where the native
+  # installer puts claude, so the agent and the review windows get this one
+  # (not the script's own PATH, which leads with its Nix runtime inputs).
+  userPath = lib.concatStringsSep ":" (
+    map (lib.replaceStrings [ "$HOME" ] [ config.home.homeDirectory ]) config.home.sessionPath
+    ++ [
+      "/etc/profiles/per-user/${config.home.username}/bin"
+      "/run/current-system/sw/bin"
+      "/nix/var/nix/profiles/default/bin"
+      "/usr/bin" "/bin" "/usr/sbin" "/sbin"
+    ]
+  );
+
   sources = {
     ado = source "ado" (with pkgs; [ coreutils curl jq ]) {
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
@@ -46,6 +59,7 @@ let
       REVIEW_INBOX_REPO = cfg.repoPath;
       REVIEW_INBOX_SESSION = cfg.tmuxSession;
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
+      REVIEW_INBOX_WINDOW_PATH = userPath;
     };
     text = builtins.readFile ./inbox.sh;
   };
@@ -115,7 +129,10 @@ in
           StartInterval = cfg.interval;
           # Without it the first poll waits a full interval after login or switch.
           RunAtLoad = true;
-          EnvironmentVariables.TMUX_TMPDIR = "/private/tmp";
+          EnvironmentVariables = {
+            TMUX_TMPDIR = "/private/tmp";
+            PATH = userPath;
+          };
           StandardOutPath = "${config.home.homeDirectory}/Library/Logs/review-inbox.log";
           StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/review-inbox.log";
         };

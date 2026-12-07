@@ -96,6 +96,16 @@ keep_on_failure() {
   printf '%s || { s=$?; printf "\\nclaude exited with status %%s. Press Enter to close.\\n" "$s"; read -r _; }' "$1"
 }
 
+# tmux gives a new pane the PATH of the client that asked for it, ignoring
+# `new-window -e PATH=`, so run that client with the user's PATH rather
+# than this script's (launchd's lacks ~/.local/bin, where claude lives).
+spawn_window() {
+  local tmux_bin
+  tmux_bin=$(command -v tmux)
+  PATH=$REVIEW_INBOX_WINDOW_PATH "$tmux_bin" new-window -d -t "=$session:" -n "$1" \
+    -c "$REVIEW_INBOX_REPO" "$(keep_on_failure "$2")"
+}
+
 window_id() {
   tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="feature-$1" '$2 == n { print $1; exit }'
 }
@@ -134,11 +144,9 @@ poll() {
         if [ "$action" = new ]; then
           sid=$(uuid)
           printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
-          tmux new-window -d -t "=$session:" -n "$name" -c "$REVIEW_INBOX_REPO" \
-            "$(keep_on_failure "claude --session-id $sid --name $name '$prompt'")"
+          spawn_window "$name" "claude --session-id $sid --name $name '$prompt'"
         else
-          tmux new-window -d -t "=$session:" -n "$name" -c "$REVIEW_INBOX_REPO" \
-            "$(keep_on_failure "claude --resume $sid '$prompt'")"
+          spawn_window "$name" "claude --resume $sid '$prompt'"
         fi
         slots=$((slots - 1))
         ;;

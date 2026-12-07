@@ -12,6 +12,7 @@
 # or resumed in a new window when it was closed. At most
 # REVIEW_INBOX_MAX_OPEN windows are open; the rest wait for a later poll.
 # Every prompt is /prepare-review-g; workmux dashboard lists the windows.
+# Windows of merged or abandoned PRs are closed at the start of each poll.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
@@ -19,6 +20,7 @@ events=$state_dir/events.tsv # prId TAB eventKey TAB epoch TAB action (new/send/
 polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followedUp TAB result
 lock=$state_dir/polling      # PID of the running poll
 queue=$state_dir/queue.tsv   # prId TAB prompt argument TAB source: waiting for a free window (last poll)
+addressed=$state_dir/addressed.tsv # prId TAB slack link TAB source TAB epoch TAB reviewer: handled by someone else
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
 
@@ -73,6 +75,7 @@ plan() {
       }
       $4 == "fixes" && (($1 SUBSEP $5) in done) { next }
       $4 == "review" && ($1 in sid) { next }
+      $4 == "addressed" { if (!($1 in sid)) print "addressed", $1, ($3 != "" ? $3 : $2), $5, $6, "-"; acted[$1]; next }
       {
         arg = ($3 != "" ? $3 : $2)
         if (!($1 in sid)) action = "new"
@@ -130,7 +133,7 @@ record_poll() {
 poll() {
   local dry_run=${1:-}
   mkdir -p "$state_dir"
-  touch "$prs" "$events"
+  touch "$prs" "$events" "$addressed"
 
   if [ "$dry_run" = --dry-run ]; then
     plan
@@ -155,6 +158,7 @@ poll() {
   fi
   tmux has-session -t "=$session" 2>/dev/null ||
     tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
+  close_finished
 
   local slots=$((REVIEW_INBOX_MAX_OPEN - $(open_windows)))
   : >"$queue.tmp"
@@ -165,6 +169,13 @@ poll() {
     now=$(date +%s)
     case $action in
       mark) ;;
+      addressed)
+        if ! awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$addressed"; then
+          printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$arg" "$src" "$now" "$key" >>"$addressed"
+          log "skip $id: addressed by $key"
+        fi
+        continue
+        ;;
       send)
         tmux send-keys -t "$(window_id "$id")" -l "$prompt"
         tmux send-keys -t "$(window_id "$id")" Enter
@@ -210,6 +221,30 @@ open_pr() {
     wid=$(window_id "$id")
   fi
   tmux switch-client -t "$wid"
+}
+
+# Close the windows of PRs that were merged or abandoned. Their
+# conversations stay on disk: `review-inbox open <id>` resumes one.
+close_finished() {
+  local name id wid status
+  set +u
+  source ~/.secrets 2>/dev/null || true
+  set -u
+  [ -n "${ADO_PAT:-}" ] || return 0
+  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep '^review-' |
+    while read -r name; do
+      id=${name#review-}
+      status=$(curl -fsS -H "Authorization: Basic $(printf ':%s' "$ADO_PAT" | base64 -w 0)" \
+        "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
+        jq -r .status) || continue
+      case $status in
+        completed | abandoned)
+          wid=$(window_id "$id")
+          [ -z "$wid" ] || tmux kill-window -t "$wid"
+          log "closed $name: PR $status"
+          ;;
+      esac
+    done
 }
 
 list() {

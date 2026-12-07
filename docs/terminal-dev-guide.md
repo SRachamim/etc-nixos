@@ -123,7 +123,11 @@ in a window of the same name in the `reviews` tmux session, and feeds it
   others in `channels.names` (#help-cinfra, #team-cinfra, #team-carbon,
   #full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
   and no other member approved for the team yet. PRs that didn't reach you
-  through Slack (plain ADO reviewer assignments) are ignored.
+  through Slack (plain ADO reviewer assignments) are ignored, and so are PRs
+  someone in `skipReviewedBy` (Gilad Dayagi) already voted on or merged: the
+  history TUI lists those as `by <name>`.
+- **Cleanup**: each poll closes the windows of merged or abandoned PRs; `enter`
+  in the history TUI resumes the conversation if you need it.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
   fixed, addressed or is ready for re-review; and the thread author's reply after
   your last reply in a review thread (within `followUpDays`). The prompt goes to

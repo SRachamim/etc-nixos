@@ -4,7 +4,10 @@
 # A message that says the feedback was handled (fixed, addressed,
 # re-review, ...) is a `fixes` event; any other is a `review` request.
 # Requests for PRs no longer waiting for the user's vote, and follow-ups
-# for PRs that are closed or that the user approved, are dropped.
+# for PRs that are closed or that the user approved, are dropped. Requests
+# that someone in REVIEW_INBOX_SKIP_REVIEWED_BY already voted on or merged
+# come out as `addressed` (eventKey: that reviewer), so they're listed
+# but never reviewed.
 # Prints the review-inbox source contract:
 #   <prId> TAB <prUrl> TAB <slackLink> TAB <kind> TAB <eventKey>
 #
@@ -54,11 +57,18 @@ ado_me=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/connectionData" 
 
 while IFS=$'\t' read -r id url permalink kind; do
   wanted=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
-    jq -r --arg me "$ado_me" --arg kind "$kind" '
+    jq -r --arg me "$ado_me" --arg kind "$kind" --arg skip "$REVIEW_INBOX_SKIP_REVIEWED_BY" '
       ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
-      | .status == "active" and .createdBy.id != $me
-        and (if $kind == "review" then $vote == 0 else $vote != 10 end)') || continue
-  if [ "$wanted" = true ]; then
-    printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$permalink" "$kind" "$permalink"
-  fi
+      | ($skip | split("\n") | map(select(length > 0))) as $names
+      | ([.reviewers[]? | select(.vote != 0 and (.displayName as $n | $names | index($n))) | .displayName]
+         + (if .status == "completed" and (.closedBy.displayName as $n | $names | index($n))
+            then [.closedBy.displayName] else [] end)) as $by
+      | if .createdBy.id == $me then "no"
+        elif $kind == "review" and $vote == 0 and ($by | length) > 0 then "addressed:\($by[0])"
+        elif .status == "active" and (if $kind == "review" then $vote == 0 else $vote != 10 end) then "yes"
+        else "no" end') || continue
+  case $wanted in
+    yes) printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$permalink" "$kind" "$permalink" ;;
+    addressed:*) printf '%s\t%s\t%s\taddressed\t%s\n' "$id" "$url" "$permalink" "${wanted#addressed:}" ;;
+  esac
 done <<<"$requests"

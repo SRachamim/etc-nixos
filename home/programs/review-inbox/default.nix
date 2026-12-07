@@ -37,10 +37,12 @@ let
 
   sources = {
     slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
+      REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
     };
     slack-channels = source "slack-channels" (with pkgs; [ coreutils curl gawk jq ]) {
+      REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
       REVIEW_INBOX_SLACK_CHANNELS = lib.concatStringsSep "\n" cfg.channels.names;
@@ -54,7 +56,7 @@ let
 
   inbox = pkgs.writeShellApplication {
     name = "review-inbox";
-    runtimeInputs = with pkgs; [ coreutils gawk gnugrep config.programs.tmux.package ];
+    runtimeInputs = with pkgs; [ coreutils curl gawk gnugrep jq config.programs.tmux.package ];
     runtimeEnv = {
       REVIEW_INBOX_SOURCES = lib.concatStringsSep "\n"
         (lib.mapAttrsToList (name: pkg: "${name}=${lib.getExe pkg}") sources);
@@ -63,7 +65,10 @@ let
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
       REVIEW_INBOX_WINDOW_PATH = userPath;
       REVIEW_INBOX_LABEL = label;
+      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
     };
+    # inbox.sh sources ~/.secrets for the ADO token (closing finished PRs).
+    excludeShellChecks = [ "SC1090" ];
     text = builtins.readFile ./inbox.sh;
   };
   history = pkgs.writeShellApplication {
@@ -78,6 +83,7 @@ let
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
       REVIEW_INBOX_SESSION = cfg.tmuxSession;
       REVIEW_INBOX_REPO = cfg.repoPath;
+      REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
     };
     # history.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
@@ -110,6 +116,12 @@ in
         default = "Reviewers - CInfra";
         description = "ADO reviewer group a channel-posted PR must require to be reviewed.";
       };
+    };
+
+    skipReviewedBy = mkOption {
+      type = types.listOf types.str;
+      default = [ "Gilad Dayagi" ];
+      description = "ADO display names whose vote or merge marks a Slack-requested PR as handled: it's listed in the history TUI as `by <name>` but not reviewed.";
     };
 
     maxAgeDays = mkOption {

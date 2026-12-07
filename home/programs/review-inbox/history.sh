@@ -14,6 +14,7 @@ state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv
 events=$state_dir/events.tsv
 queue=$state_dir/queue.tsv
+addressed=$state_dir/addressed.tsv
 # Claude Code keeps a session's transcript under its working directory
 # with / and . turned into -.
 transcripts=$HOME/.claude/projects/$(tr '/.' '--' <<<"$REVIEW_INBOX_REPO")
@@ -121,11 +122,11 @@ rows() {
   local me tmp
   me=$(ado_me)
   tmp=$(mktemp -d)
-  touch "$prs" "$events" "$queue"
+  touch "$prs" "$events" "$queue" "$addressed"
 
   # Only PRs that reached the user through Slack (opened or waiting for a
   # window); ADO is just the detail source.
-  { awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs"; cut -f1 "$queue"; } | sort -u |
+  { awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs"; cut -f1 "$queue" "$addressed"; } | sort -u |
     xargs -r -P8 -n1 "$self" _pr | jq -s . >"$tmp/all.json"
 
   # <prId> TAB <last review command> TAB <its arguments>, from the transcript.
@@ -150,7 +151,7 @@ rows() {
     --slurpfile all "$tmp/all.json" \
     --rawfile prs "$prs" --rawfile events "$events" \
     --rawfile wi "$tmp/wi.tsv" --rawfile windows "$tmp/windows.tsv" \
-    --rawfile queue "$queue" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
+    --rawfile queue "$queue" --rawfile addressed "$addressed" --arg skip "$REVIEW_INBOX_SKIP_REVIEWED_BY" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def link($url; $text): "\u001b]8;;\($url)\u001b\\\($text)\u001b]8;;\u001b\\";
@@ -161,6 +162,8 @@ rows() {
     | (lines($wi) | map({key: .[0], value: ((.[1] // "") | split(",") | map(select(length > 0)))}) | from_entries) as $wis
     | (lines($windows) | map({key: .[0], value: (.[1] // "")}) | from_entries) as $agents
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
+    | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
+    | ($skip | split("\n") | map(select(length > 0))) as $skipNames
     | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // "")}}) | from_entries) as $phase
     | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
@@ -168,11 +171,16 @@ rows() {
     | ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
     | "https://dev.azure.com/\($org)/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\($id)" as $url
     | ($wis[$id] // []) as $items
-    | ($tracked[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
+    | ([.reviewers[]? | select(.vote != 0 and (.displayName as $n | $skipNames | index($n))) | .displayName]
+       + (if .status == "completed" and (.closedBy.displayName as $n | $skipNames | index($n))
+          then [.closedBy.displayName] else [] end)
+       + (if $handled[$id] then [$handled[$id].by] else [] end)) as $by
+    | ($tracked[$id].epoch // $handled[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
     | (if $agents["review-\($id)"] then
          ($agents["review-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
          | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
        elif $tracked[$id] then "closed" else "–" end) as $agent
+    # Handled by someone in skipReviewedBy (and not by the user): by <name>.
     # Lifecycle: queued → starting → reviewing → to triage ⇄ triaging →
     # drafting → drafted → submitting → approved / suggested / commented /
     # waiting author / rejected → merged / abandoned. Off the path: needs
@@ -184,7 +192,9 @@ rows() {
     | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["suggested", "32"]
        elif $vote == -5 then ["waiting author", "33"] elif $vote == -10 then ["rejected", "31"]
        elif $cmd == "submit-review-g" then ["commented", "34"] else ["to review", "36"] end) as $verdict
-    | (if .status == "completed" then ["merged", "35"]
+    | (if ($by | length) > 0 and $vote == 0 and $cmd != "submit-review-g"
+          and $state != "working" and $state != "waiting" then ["by \($by[0])", "90"]
+       elif .status == "completed" then ["merged", "35"]
        elif .status == "abandoned" then ["abandoned", "90"]
        elif $failedIds[$id] then ["failed", "31;1"]
        elif $queued[$id] then ["queued", "90"]
@@ -199,7 +209,7 @@ rows() {
     | ($label | pad(17) | color($c)) as $status
     | [ $when, $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),
-        (($tracked[$id].arg // "") | if test("slack\\.com") then . else "-" end),
+        (($tracked[$id].arg // $handled[$id].arg // "") | if test("slack\\.com") then . else "-" end),
         ([ ($when | strflocaltime("%m-%d %H:%M") | pad(11)),
         link($url; $id | pad(6)),
         (.title | pad(48)),

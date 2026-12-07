@@ -1,5 +1,5 @@
-# review-inbox: pull-based PR reviews. Polls sources for review requests
-# and "fixes addressed" follow-ups, and keeps one Claude conversation per
+# review-inbox: pull-based PR reviews. Polls Slack for review requests
+# and "fixes addressed" follow-ups (PRs not sent via Slack are ignored), and keeps one Claude conversation per
 # PR (tmux window and session `feature-<id>`) running /prepare-review-g,
 # so drafted reviews wait in `workmux dashboard` for /submit-review-g.
 #
@@ -36,12 +36,6 @@ let
   label = "org.nix-community.home.review-inbox";
 
   sources = {
-    ado = source "ado" (with pkgs; [ coreutils curl jq ]) {
-      REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
-      REVIEW_INBOX_ADO_PROJECT = cfg.ado.project;
-      REVIEW_INBOX_ADO_TEAMS = lib.concatStringsSep "\n" cfg.ado.reviewerTeams;
-      REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
-    };
     slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
@@ -73,7 +67,6 @@ let
       REVIEW_INBOX_BIN = lib.getExe inbox;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_ADO_PROJECT = cfg.ado.project;
-      REVIEW_INBOX_HISTORY_DAYS = toString cfg.history.days;
       REVIEW_INBOX_INTERVAL = toString cfg.interval;
       REVIEW_INBOX_LABEL = label;
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
@@ -97,17 +90,12 @@ in
     ado = {
       organization = mkOption { type = types.str; default = "FundGuard"; };
       project = mkOption { type = types.str; default = "FundGuard"; };
-      reviewerTeams = mkOption {
-        type = types.listOf types.str;
-        default = [ "Reviewers - CInfra" ];
-        description = "ADO teams whose review requests count as the user's.";
-      };
     };
 
     maxAgeDays = mkOption {
       type = types.ints.positive;
       default = 3;
-      description = "Ignore PRs created longer ago than this, so the first poll doesn't open the whole backlog.";
+      description = "Look back this many days for Slack review requests, so the first poll doesn't open the whole backlog.";
     };
 
     followUpDays = mkOption {
@@ -126,12 +114,6 @@ in
       type = types.ints.positive;
       default = 600;
       description = "Seconds between scheduled polls (launchd, macOS).";
-    };
-
-    history.days = mkOption {
-      type = types.ints.positive;
-      default = 14;
-      description = "How far back the history TUI lists PRs you voted on in ADO.";
     };
 
     tmuxSession = mkOption {

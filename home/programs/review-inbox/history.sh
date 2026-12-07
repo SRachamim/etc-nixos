@@ -1,4 +1,4 @@
-# review-inbox history: an fzf TUI over every PR the user reviewed.
+# review-inbox history: an fzf TUI over the PRs review-inbox reviewed.
 #
 #   review-inbox-history            the TUI (tmux: prefix v)
 #   review-inbox-history rows       one line per PR (cached for the next start)
@@ -6,9 +6,8 @@
 #   review-inbox-history preview <prId>
 #   review-inbox-history focus <prId> <prUrl>
 #
-# Rows are the PRs review-inbox opened (prs.tsv) plus the PRs the user
-# voted on in ADO within REVIEW_INBOX_HISTORY_DAYS, newest first. Row
-# fields (tab-separated): prId, PR URL, work item URLs (space-separated),
+# Rows are the PRs review-inbox opened from a Slack request or follow-up
+# (prs.tsv), newest first; ADO supplies their details. Row fields (tab-separated): prId, PR URL, work item URLs (space-separated),
 # Slack link or "-", then the visible columns.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
@@ -100,23 +99,14 @@ pr_workitems() {
 }
 
 rows() {
-  local me since tmp
+  local me tmp
   me=$(ado_me)
-  since=$(date -u -d "-$REVIEW_INBOX_HISTORY_DAYS days" +%FT%TZ)
   tmp=$(mktemp -d)
   touch "$prs" "$events"
 
-  ado "https://dev.azure.com/$org/$project/_apis/git/pullrequests?searchCriteria.status=all&searchCriteria.reviewerId=$me&searchCriteria.minTime=$since&searchCriteria.queryTimeRangeType=created&\$top=1000&api-version=7.1" |
-    jq --arg me "$me" --slurpfile tracked <(cut -f1 "$prs" | jq -R 'tonumber? // empty' | jq -s .) '
-      [.value[] | select(([.reviewers[]? | select(.id == $me) | .vote] | first // 0) != 0
-                         or (.pullRequestId as $id | $tracked[0] | index($id)))]' >"$tmp/listed.json"
-
-  # Tracked PRs the query missed.
-  jq -r '.[].pullRequestId' "$tmp/listed.json" >"$tmp/listed.ids"
-  cut -f1 "$prs" | sort -u |
-    awk -v listed="$tmp/listed.ids" 'BEGIN { while ((getline l < listed) > 0) seen[l] } !($1 in seen)' |
-    xargs -r -P8 -n1 "$self" _pr | jq -s . >"$tmp/missing.json"
-  jq -s 'add' "$tmp/listed.json" "$tmp/missing.json" >"$tmp/all.json"
+  # Only PRs that reached the user through Slack; ADO is just the detail source.
+  awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs" | sort -u |
+    xargs -r -P8 -n1 "$self" _pr | jq -s . >"$tmp/all.json"
 
   jq -r '.[] | "\(.repository.id) \(.pullRequestId)"' "$tmp/all.json" |
     xargs -r -P8 -n2 "$self" _wi >"$tmp/wi.tsv"

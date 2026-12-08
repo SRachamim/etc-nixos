@@ -9,8 +9,8 @@
 # Rows are the PRs review-inbox opened from a Slack request or follow-up
 # (prs.tsv) that are still the user's to take care of: merged and
 # abandoned PRs, and those someone in skipReviewedBy handled before the
-# user got involved (voted or commented), are left out. Newest first; ADO
-# supplies the details. Row fields (tab-separated): prId, PR URL, work item URLs (space-separated),
+# user got involved (voted or commented), are left out. Oldest Slack ask
+# first (a re-review ask moves a PR down); ADO supplies the details. Row fields (tab-separated): prId, PR URL, work item URLs (space-separated),
 # Slack link or "-", then the visible columns.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
@@ -76,7 +76,7 @@ header() {
 
   printf ' · %s/%s reviewing\n' "$(reviewing_count "$prs")" "$REVIEW_INBOX_MAX_OPEN"
   printf '\033[2m%-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
-    OPENED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
+    ASKED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
 }
 
 # Internal: one PR's JSON (for PRs review-inbox opened but ADO's reviewer
@@ -162,7 +162,19 @@ rows() {
         | select(.text | length <= $w)] | first // {k: 1, text: ($items[0] + more(1))}) as $fit
       | ($items[0:$fit.k] | map(link("https://dev.azure.com/\($org)/_workitems/edit/\(.)"; .)) | join(","))
         + more($fit.k) + (" " * ([$w - ($fit.text | length), 0] | max));
+    # When a Slack message last asked for the review: from a message link
+    # (/p<seconds><micros>) or a thread-reply event key (slack-reply:<ch>:<ts>).
+    def slackts:
+      (capture("/p(?<s>[0-9]{10})(?<f>[0-9]{6})") | "\(.s).\(.f)" | tonumber)
+      // (capture("^slack-reply:[^:]+:(?<t>[0-9]+[.][0-9]+)") | .t | tonumber);
     (lines($prs) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[4]}}) | from_entries) as $tracked
+    # Per PR, its latest Slack request or follow-up (a re-review ask
+    # makes the PR newer), across the request, handled events, queue and
+    # addressed records.
+    | ([lines($prs)[] | [.[0], .[4]]] + [lines($events)[] | [.[0], .[1]]]
+       + [lines($queue)[] | [.[0], .[1]]] + [lines($addressed)[] | [.[0], .[1]]]
+       | map(select(.[1] != null) | {id: .[0], t: (.[1] | slackts)})
+       | group_by(.id) | map({key: .[0].id, value: (map(.t) | max)}) | from_entries) as $asked
     | (lines($events) | map(select((.[3] // "") != "mark")) | group_by(.[0])
        | map({key: .[0][0], value: length}) | from_entries) as $rounds
     | (lines($wi) | map({key: .[0], value: ((.[1] // "") | split(",") | map(select(length > 0)))}) | from_entries) as $wis
@@ -179,7 +191,7 @@ rows() {
     | "https://dev.azure.com/\($org)/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\($id)" as $url
     | ($wis[$id] // []) as $items
     | ([$others[$id] // ""] | map(select(length > 0))) as $by
-    | ($tracked[$id].epoch // $handled[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
+    | ($asked[$id] // $tracked[$id].epoch // $handled[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
     | (if $agents["review-\($id)"] then
          ($agents["review-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
          | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
@@ -216,7 +228,7 @@ rows() {
     # Only PRs the user still has to take care of.
     | select($label | test("^(merged|abandoned|by )") | not)
     | ($label | pad(17) | color($c)) as $status
-    | [ $when, $id, $url,
+    | [ ($when | floor), $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),
         (($tracked[$id].arg // $handled[$id].arg // "") | if test("slack\\.com") then . else "-" end),
         ([ ($when | strflocaltime("%m-%d %H:%M") | pad(11)),
@@ -229,7 +241,7 @@ rows() {
         $status,
         $agent ] | join("  ")) ]
     | map(tostring) | join("\t")' |
-    sort -t$'\t' -k1,1nr | cut -f2- | tee "$cache.tmp"
+    sort -t$'\t' -k1,1n | cut -f2- | tee "$cache.tmp"
   mv "$cache.tmp" "$cache"
   rm -rf "$tmp"
 }

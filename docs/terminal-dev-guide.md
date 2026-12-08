@@ -164,7 +164,8 @@ done; a later follow-up resumes the conversation.
 - `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
   poll, next poll, how many are reviewing), then every PR from Slack you still
   have to take care of (not merged, abandoned or handled by `skipReviewedBy`),
-  newest first, with target branch, work items,
+  oldest Slack ask first (ASKED: the request, or the latest re-review ask, which
+  moves a PR down), with target branch, work items,
   author, review rounds, status and agent state. STATUS follows the review:
   `queued` (waiting for a free window), `adopted` (an existing conversation was
   found), `starting`, `reviewing` /

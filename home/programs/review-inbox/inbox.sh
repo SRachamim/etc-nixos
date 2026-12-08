@@ -121,6 +121,16 @@ window_id() {
   tmux list-windows -t "=$session" -F '#{window_id} #W' | awk -v n="review-$1" '$2 == n { print $1; exit }'
 }
 
+# Close every review-<prId> window: a restore or a resume can leave more
+# than one.
+close_windows() {
+  local wid
+  for wid in $(tmux list-windows -t "=$session" -F '#{window_id} #W' 2>/dev/null |
+    awk -v n="review-$1" '$2 == n { print $1 }'); do
+    tmux kill-window -t "$wid"
+  done
+}
+
 # Every real poll leaves one polls.tsv row, even when it fails midway; the
 # history TUI reads it for the poller's status. result: ok, skipped (no
 # tmux server) or exit-<code>.
@@ -247,15 +257,21 @@ open_pr() {
   tmux switch-client -t "$pane"
 }
 
-# Close the windows of PRs that need nothing more from the user: merged,
-# abandoned, or handled by someone in skipReviewedBy while the user isn't
-# involved (see handled_by_other). Their conversations stay on disk:
+# Close the windows of PRs that need nothing more from the user: ignored,
+# merged, abandoned, or handled by someone in skipReviewedBy while the
+# user isn't involved (see handled_by_other). Their conversations stay on disk:
 # `review-inbox open <id>` resumes one.
 close_finished() {
-  local name id wid pr status reason
-  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep '^review-' |
+  local name id pr status reason
+  touch "$ignored"
+  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep '^review-' | sort -u |
     while read -r name; do
       id=${name#review-}
+      if awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored"; then
+        close_windows "$id"
+        log "closed $name: ignored"
+        continue
+      fi
       pr=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1") || continue
       status=$(jq -r .status <<<"$pr")
       case $status in
@@ -266,8 +282,7 @@ close_finished() {
           reason="handled by $reason"
           ;;
       esac
-      wid=$(window_id "$id")
-      [ -z "$wid" ] || tmux kill-window -t "$wid"
+      close_windows "$id"
       log "closed $name: $reason"
     done || true
 }
@@ -292,7 +307,7 @@ stopped() {
 # it and polls skip its requests and follow-ups. The conversation stays on
 # disk; `unignore` undoes it.
 ignore_pr() {
-  local id=$1 wid
+  local id=$1
   mkdir -p "$state_dir"
   touch "$ignored"
   awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored" ||
@@ -301,8 +316,7 @@ ignore_pr() {
     # Not $queue.tmp: a running poll writes that one.
     awk -F'\t' -v id="$id" '$1 != id' "$queue" >"$queue.ignore" && mv "$queue.ignore" "$queue"
   fi
-  wid=$(window_id "$id" 2>/dev/null || true)
-  [ -z "$wid" ] || tmux kill-window -t "$wid"
+  close_windows "$id"
   log "ignored $id"
 }
 

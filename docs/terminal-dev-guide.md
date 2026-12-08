@@ -174,7 +174,9 @@ done; a later follow-up resumes the conversation.
   `approved w/ sugg`, `commented`, `waiting author`, `rejected`). A fixes
   round (`/review-pr-fixes-g`) shows `re-reviewing` and `re-reviewed`.
   `needs input` (permission prompt) and `failed` (claude exited) override
-  them. The preview shows reviewers'
+  them. A `▶` and a highlighted STATUS mark the PRs waiting for you
+  (`reviewed`, `re-reviewed`, `drafted`, `needs input`, `failed`, with the
+  agent not working), and the status line counts them (`▶ 2 need you`). The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
   the pane running the PR's conversation (resuming a closed one), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,

@@ -34,7 +34,7 @@ ago() {
 
 # ● polling every 10m · up since 16:41 (2h04m) · last 18:41 ✓ opened 1 · next in 6m · 3/3 windows
 header() {
-  local now loaded state="" interval=$REVIEW_INBOX_INTERVAL
+  local now loaded yours state="" interval=$REVIEW_INBOX_INTERVAL
   now=$(date +%s)
   if loaded=$(launchctl print "gui/$(id -u)/$REVIEW_INBOX_LABEL" 2>/dev/null); then
     grep -q '^[[:space:]]*state = running' <<<"$loaded" && state=" · polling…"
@@ -75,8 +75,10 @@ header() {
     printf ' · no polls yet'
   fi
 
-  printf ' · %s/%s reviewing\n' "$(reviewing_count "$prs")" "$REVIEW_INBOX_MAX_OPEN"
-  printf '\033[2m%-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
+  printf ' · %s/%s reviewing' "$(reviewing_count "$prs")" "$REVIEW_INBOX_MAX_OPEN"
+  yours=$(grep -c '▶' "$cache" 2>/dev/null) || yours=0
+  if [ "$yours" -gt 0 ]; then printf ' · \033[33;1m▶ %s need you\033[0m\n' "$yours"; else printf '\n'; fi
+  printf '\033[2m   %-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
     ASKED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
 }
 
@@ -239,11 +241,15 @@ rows() {
        else ["noted", "90"] end) as [$label, $c]
     # Only PRs the user still has to take care of.
     | select($label | test("^(merged|abandoned|by )") | not)
-    | ($label | pad(17) | color($c)) as $status
+    # Your turn: the review waits for you to triage, draft, submit, answer
+    # a prompt or look at a failure, and no agent is working on it.
+    | ($state != "working" and ($label | IN("reviewed", "re-reviewed", "drafted", "needs input", "failed"))) as $yours
+    | ($label | pad(17) | color(if $yours then "7;\($c)" else $c end)) as $status
     | [ ($when | floor), $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),
         (($tracked[$id].arg // $handled[$id].arg // "") | if test("slack\\.com") then . else "-" end),
-        ([ ($when | strflocaltime("%m-%d %H:%M") | pad(11)),
+        ([ (if $yours then "▶" | color("33;1") else " " end),
+        ($when | strflocaltime("%m-%d %H:%M") | pad(11)),
         link($url; $id | pad(6)),
         (.title | pad(48)),
         (.targetRefName | sub("^refs/heads/"; "") | pad(18)),

@@ -170,7 +170,7 @@ done; a later follow-up resumes the conversation.
   author, review rounds, status and agent state. STATUS is the last stage the review reached (AGENT shows whether
   its conversation is working on the next): `noted` (queued or opened, nothing
   to do yet), `reviewing`, `reviewed` (your turn: triage and/or draft),
-  `drafted` (your turn: `/submit-review-g`), then your verdict (`approved`,
+  `drafting…`, `drafted` (your turn: `/submit-review-g`), `submitting…`, then your verdict (`approved`,
   `approved w/ sugg`, `commented`, `waiting author`, `rejected`). A fixes
   round (`/review-pr-fixes-g`) shows `re-reviewing` and `re-reviewed`.
   `needs input` (permission prompt) and `failed` (claude exited) override

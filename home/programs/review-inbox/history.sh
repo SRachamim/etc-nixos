@@ -209,8 +209,10 @@ rows() {
     # column shows whether the conversation is working on the next one):
     #   noted        queued, adopted or opened; nothing to do yet
     #   reviewing    /prepare-review-g or /review-pr-g running
-    #   reviewed     review done: triage and/or draft (also while they run)
+    #   reviewed     review done: triage and/or draft (also while triaging)
+    #   drafting…    /draft-review-g running
     #   drafted      /draft-review-g done: submit it
+    #   submitting…  /submit-review-g running
     #   <verdict>    submitted: approved, approved w/ sugg, commented,
     #                waiting author, rejected
     # A fixes round (/review-pr-fixes-g) shows re-reviewing / re-reviewed.
@@ -231,8 +233,8 @@ rows() {
        elif .status == "abandoned" then ["abandoned", "90"]
        elif $failedIds[$id] then ["failed", "31;1"]
        elif $state == "waiting" then ["needs input", "33;1"]
-       elif $cmd == "submit-review-g" then (if $state == "working" then ["drafted", "32;1"] else $verdict end)
-       elif $cmd == "draft-review-g" then (if $state == "working" then $reviewed else ["drafted", "32;1"] end)
+       elif $cmd == "submit-review-g" then (if $state == "working" then ["submitting…", "33"] else $verdict end)
+       elif $cmd == "draft-review-g" then (if $state == "working" then ["drafting…", "33"] else ["drafted", "32;1"] end)
        elif $cmd == "triage-finding-g" then $reviewed
        elif $cmd != "" then (if $state == "working" then $reviewing else $reviewed end)
        # No pipeline command in the conversation: a vote cast in ADO

@@ -54,6 +54,12 @@ in
       source = ./file/agents/settings.json;
       force = true;
     };
+    # Routes work links to the FundGuard Chrome profile (Finicky must be
+    # the default browser: accept its prompt on first launch).
+    "finicky-config" = {
+      source = ./file/finicky/finicky.js;
+      target = ".finicky.js";
+    };
     "catppuccin-wallpaper" = {
       source = ./file/wallpaper/catppuccin-mocha.png;
       target = ".local/share/wallpaper/catppuccin-mocha.png";

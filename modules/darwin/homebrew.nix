@@ -15,6 +15,7 @@
     ];
     casks = [
       "nikitabobko/tap/aerospace"
+      "finicky"
       "grok-build-app"
       "ghostty"
       "google-chrome"

@@ -23,6 +23,7 @@ you manage it from the dashboard (`Ctrl+b g`) or the `wm` CLI.
 | Tool | Purpose | Config Location |
 |------|---------|-----------------|
 | AeroSpace | Tiling window manager (macOS) | `home/file/aerospace/aerospace.toml` |
+| Finicky | Default browser handler: work links (ADO, FundGuard, Slack, Datadog) open in the FundGuard Chrome profile | `home/file/finicky/finicky.js` (cask `finicky`) |
 | Ghostty | GPU-accelerated terminal | `home/darwin.nix` (programs.ghostty) |
 | tmux | Terminal multiplexer (stock keybinds + 5 plugins) | `home/shared.nix` (programs.tmux) |
 | workmux | Worktree + tmux window per agent | Homebrew `workmux`; `home/programs/workmux/` |

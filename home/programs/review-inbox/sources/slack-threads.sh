@@ -14,7 +14,6 @@ source ~/.secrets 2>/dev/null || true
 : "${ADO_PAT:?ADO_PAT is not set (expected in ~/.secrets)}"
 
 slack() { curl -fsS -H "Authorization: Bearer $SLACK_MCP_XOXP_TOKEN" "$@"; }
-ado() { curl -fsS -H "Authorization: Basic $(printf ':%s' "$ADO_PAT" | base64 -w 0)" "$1"; }
 
 identity=$(slack https://slack.com/api/auth.test)
 me=$(jq -r .user_id <<<"$identity")
@@ -63,14 +62,14 @@ author_reply() {
       | last // empty | .ts'
 }
 
-ado_me=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/connectionData" | jq -r .authenticatedUser.id)
+me_ado=$(ado_me)
 
 threads | awk -F'\t' 'NF == 3 && !seen[$2 FS $3]++' |
   while IFS=$'\t' read -r id channel root; do
     reply=$(author_reply "$channel" "$root") || continue
     [ -n "$reply" ] || continue
     url=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
-      jq -r --arg me "$ado_me" '
+      jq -r --arg me "$me_ado" '
         ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
         | select(.status == "active" and .createdBy.id != $me and $vote != 10)
         | "https://dev.azure.com/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\(.pullRequestId)"') || continue

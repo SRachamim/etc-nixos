@@ -128,10 +128,12 @@ link), such as one you started yourself, and adopts it instead of duplicating it
   #full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
   and no other member approved for the team yet. PRs that didn't reach you
   through Slack (plain ADO reviewer assignments) are ignored, and so are PRs
-  someone in `skipReviewedBy` (Gilad Dayagi) already voted on or merged: the
-  history TUI lists those as `by <name>`.
-- **Cleanup**: each poll closes the windows of merged or abandoned PRs; `enter`
-  in the history TUI resumes the conversation if you need it.
+  someone in `skipReviewedBy` (Gilad Dayagi) already voted on or merged, unless
+  you voted or commented on them first: once you're involved, the PR stays yours.
+- **Cleanup**: each poll closes the windows of PRs that need nothing more from
+  you: merged, abandoned, or handled by someone in `skipReviewedBy` before you
+  got involved. Their conversations stay on disk; `review-inbox open <id>`
+  resumes one.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
   fixed, addressed or is ready for re-review; and the thread author's reply after
   your last reply in a review thread (within `followUpDays`). The prompt is typed
@@ -160,15 +162,16 @@ done; a later follow-up resumes the conversation.
 - `review-inbox poll --dry-run` lists what the next poll would do
   (`new`, which opens or adopts, and `follow`, which sends or resumes).
 - `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
-  poll, next poll, how many are reviewing), then every PR review-inbox opened from Slack,
+  poll, next poll, how many are reviewing), then every PR from Slack you still
+  have to take care of (not merged, abandoned or handled by `skipReviewedBy`),
   newest first, with target branch, work items,
   author, review rounds, status and agent state. STATUS follows the review:
   `queued` (waiting for a free window), `adopted` (an existing conversation was
   found), `starting`, `reviewing` /
   `re-reviewing`, `to triage` (your turn: `/triage-finding-g`), `triaging`,
   `drafting`, `drafted` (ready for `/submit-review-g`), `submitting`, then your
-  verdict (`approved`, `suggested`, `commented`, `waiting author`, `rejected`)
-  and `merged` / `abandoned`; off the path: `needs input` (permission prompt),
+  verdict (`approved`, `suggested`, `commented`, `waiting author`, `rejected`);
+  off the path: `needs input` (permission prompt),
   `paused` (window closed before submitting), `failed` (claude exited). The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
   the pane running the PR's conversation (resuming a closed one), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now

@@ -17,7 +17,9 @@
 # REVIEW_INBOX_MAX_OPEN conversations are reviewing at once; the rest wait,
 # and a review that finishes polls again (the `stopped` Claude Code hook).
 # Every prompt is /prepare-review-g; workmux dashboard lists the windows.
-# Windows of merged or abandoned PRs are closed at the start of each poll.
+# Windows of PRs that need nothing more from the user (merged, abandoned,
+# or handled by someone in skipReviewedBy before the user got involved)
+# are closed at the start of each poll.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
@@ -240,28 +242,29 @@ open_pr() {
   tmux switch-client -t "$pane"
 }
 
-# Close the windows of PRs that were merged or abandoned. Their
-# conversations stay on disk: `review-inbox open <id>` resumes one.
+# Close the windows of PRs that need nothing more from the user: merged,
+# abandoned, or handled by someone in skipReviewedBy while the user isn't
+# involved (see handled_by_other). Their conversations stay on disk:
+# `review-inbox open <id>` resumes one.
 close_finished() {
-  local name id wid status
-  set +u
-  source ~/.secrets 2>/dev/null || true
-  set -u
-  [ -n "${ADO_PAT:-}" ] || return 0
+  local name id wid pr status reason
   tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep '^review-' |
     while read -r name; do
       id=${name#review-}
-      status=$(curl -fsS -H "Authorization: Basic $(printf ':%s' "$ADO_PAT" | base64 -w 0)" \
-        "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
-        jq -r .status) || continue
+      pr=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1") || continue
+      status=$(jq -r .status <<<"$pr")
       case $status in
-        completed | abandoned)
-          wid=$(window_id "$id")
-          [ -z "$wid" ] || tmux kill-window -t "$wid"
-          log "closed $name: PR $status"
+        completed | abandoned) reason="PR $status" ;;
+        *)
+          reason=$(handled_by_other <<<"$pr")
+          [ -n "$reason" ] || continue
+          reason="handled by $reason"
           ;;
       esac
-    done
+      wid=$(window_id "$id")
+      [ -z "$wid" ] || tmux kill-window -t "$wid"
+      log "closed $name: $reason"
+    done || true
 }
 
 # Claude Code Stop hook (session JSON on stdin), run after every turn of

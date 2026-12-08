@@ -7,7 +7,10 @@
 #   review-inbox-history focus <prId> <prUrl>
 #
 # Rows are the PRs review-inbox opened from a Slack request or follow-up
-# (prs.tsv), newest first; ADO supplies their details. Row fields (tab-separated): prId, PR URL, work item URLs (space-separated),
+# (prs.tsv) that are still the user's to take care of: merged and
+# abandoned PRs, and those someone in skipReviewedBy handled before the
+# user got involved (voted or commented), are left out. Newest first; ADO
+# supplies the details. Row fields (tab-separated): prId, PR URL, work item URLs (space-separated),
 # Slack link or "-", then the visible columns.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
@@ -20,19 +23,6 @@ cache=$state_dir/history.tsv
 self=$0
 org=$REVIEW_INBOX_ADO_ORG
 project=$REVIEW_INBOX_ADO_PROJECT
-
-ado() {
-  set +u
-  source ~/.secrets 2>/dev/null || true
-  set -u
-  curl -fsS -H "Authorization: Basic $(printf ':%s' "${ADO_PAT:?ADO_PAT is not set (expected in ~/.secrets)}" | base64 -w 0)" "$1"
-}
-
-ado_me() {
-  local file=$state_dir/ado-me
-  [ -s "$file" ] || ado "https://dev.azure.com/$org/_apis/connectionData" | jq -r .authenticatedUser.id >"$file"
-  cat "$file"
-}
 
 ago() {
   local s=$1
@@ -93,12 +83,20 @@ header() {
 # query misses, e.g. team-only requests).
 pr_json() { ado "https://dev.azure.com/$org/_apis/git/pullrequests/$1?api-version=7.1"; }
 
-# Internal: <prId> TAB <comma-separated work item ids>
-pr_workitems() {
-  local ids
-  ids=$(ado "https://dev.azure.com/$org/$project/_apis/git/repositories/$1/pullRequests/$2/workitems?api-version=7.1" |
+# Internal: what a row needs beyond the PR itself (<dir>/pr/<prId>.json),
+# into <dir>/wi/<prId>.tsv: <prId> TAB <comma-separated work item ids>
+# TAB <who handled it without the user, see handled_by_other>. Both
+# lookups run at once.
+pr_extra() {
+  local dir=$1 id=$2 repo ids by
+  repo=$(jq -r .repository.id "$dir/pr/$id.json")
+  by=$(mktemp)
+  handled_by_other <"$dir/pr/$id.json" >"$by" 2>/dev/null &
+  ids=$(ado "https://dev.azure.com/$org/$project/_apis/git/repositories/$repo/pullRequests/$id/workitems?api-version=7.1" |
     jq -r '[.value[].id] | join(",")' 2>/dev/null) 2>/dev/null || ids=""
-  printf '%s\t%s\n' "$2" "$ids"
+  wait
+  printf '%s\t%s\t%s\n' "$id" "$ids" "$(head -1 "$by")" >"$dir/wi/$id.tsv"
+  rm -f "$by"
 }
 
 rows() {
@@ -128,8 +126,8 @@ rows() {
       tmux capture-pane -p -t "=$REVIEW_INBOX_SESSION:$w" | grep -q 'claude exited with status' && echo "${w#review-}"
     done >"$tmp/failed.txt" || true
 
-  jq -r '.[] | "\(.repository.id) \(.pullRequestId)"' "$tmp/all.json" |
-    xargs -r -P8 -n2 "$self" _wi "$tmp/wi"
+  jq -r '.[].pullRequestId' "$tmp/all.json" |
+    xargs -r -P8 -I{} "$self" _wi "$tmp" {}
   find "$tmp/wi" -type f -exec cat {} + >"$tmp/wi.tsv" 2>/dev/null || true
 
   # Agent state per PR: review-inbox's window, overridden by the pane that
@@ -149,7 +147,7 @@ rows() {
     --slurpfile all "$tmp/all.json" \
     --rawfile prs "$prs" --rawfile events "$events" \
     --rawfile wi "$tmp/wi.tsv" --rawfile windows "$tmp/windows.tsv" \
-    --rawfile queue "$queue" --rawfile addressed "$addressed" --arg skip "$REVIEW_INBOX_SKIP_REVIEWED_BY" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
+    --rawfile queue "$queue" --rawfile addressed "$addressed" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def link($url; $text): "\u001b]8;;\($url)\u001b\\\($text)\u001b]8;;\u001b\\";
@@ -158,11 +156,11 @@ rows() {
     | (lines($events) | map(select((.[3] // "") != "mark")) | group_by(.[0])
        | map({key: .[0][0], value: length}) | from_entries) as $rounds
     | (lines($wi) | map({key: .[0], value: ((.[1] // "") | split(",") | map(select(length > 0)))}) | from_entries) as $wis
+    | (lines($wi) | map({key: .[0], value: (.[2] // "")}) | from_entries) as $others
     | (lines($windows) | map({key: .[0], value: (.[1] // "")}) | from_entries) as $agents
     | (lines($events) | map(select(.[3] == "adopt") | {key: .[0], value: true}) | from_entries) as $adopted
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
     | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
-    | ($skip | split("\n") | map(select(length > 0))) as $skipNames
     | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // "")}}) | from_entries) as $phase
     | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
@@ -170,16 +168,14 @@ rows() {
     | ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
     | "https://dev.azure.com/\($org)/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\($id)" as $url
     | ($wis[$id] // []) as $items
-    | ([.reviewers[]? | select(.vote != 0 and (.displayName as $n | $skipNames | index($n))) | .displayName]
-       + (if .status == "completed" and (.closedBy.displayName as $n | $skipNames | index($n))
-          then [.closedBy.displayName] else [] end)
-       + (if $handled[$id] then [$handled[$id].by] else [] end)) as $by
+    | ([$others[$id] // ""] | map(select(length > 0))) as $by
     | ($tracked[$id].epoch // $handled[$id].epoch // (.creationDate | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $when
     | (if $agents["review-\($id)"] then
          ($agents["review-\($id)"] | gsub("#\\[[^]]*\\]"; "")) as $g
          | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
        elif $tracked[$id] then "closed" else "–" end) as $agent
-    # Handled by someone in skipReviewedBy (and not by the user): by <name>.
+    # Handled by someone in skipReviewedBy (and not by the user): by <name>,
+    # filtered out below with merged and abandoned.
     # Lifecycle: queued (or adopted: a conversation found already reviewing
     # it) → starting → reviewing → to triage ⇄ triaging →
     # drafting → drafted → submitting → approved / suggested / commented /
@@ -207,6 +203,8 @@ rows() {
        elif $cmd == "submit-review-g" then (if $state == "working" then ["submitting", "33"] else $verdict end)
        elif $state == "working" then (if ($rounds[$id] // 0) > 1 then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
        else ["to triage", "36;1"] end) as [$label, $c]
+    # Only PRs the user still has to take care of.
+    | select($label | test("^(merged|abandoned|by )") | not)
     | ($label | pad(17) | color($c)) as $status
     | [ $when, $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),
@@ -347,7 +345,7 @@ case ${1:-} in
   preview) preview "${2:?}" ;;
   focus) focus "${2:?}" "${3:?}" ;;
   _pr) mkdir -p "${3:?}"; pr_json "${2:?}" >"$3/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
-  _wi) mkdir -p "${2:?}"; pr_workitems "${3:?}" "${4:?}" >"$2/$4.tsv" ;;
+  _wi) mkdir -p "${2:?}/wi"; pr_extra "$2" "${3:?}" ;;
   _open) shift; read -ra urls <<<"$*"; open_urls "${urls[@]}" ;;
   _ticker) ticker "${2:?}" ;;
   _refresh) refresh "${2:?}" || true ;;

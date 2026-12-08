@@ -5,9 +5,9 @@
 # re-review, ...) is a `fixes` event; any other is a `review` request.
 # Requests for PRs no longer waiting for the user's vote, and follow-ups
 # for PRs that are closed or that the user approved, are dropped. Requests
-# that someone in REVIEW_INBOX_SKIP_REVIEWED_BY already voted on or merged
-# come out as `addressed` (eventKey: that reviewer), so they're listed
-# but never reviewed.
+# that someone in REVIEW_INBOX_SKIP_REVIEWED_BY already voted on or merged,
+# while the user neither voted nor commented, come out as `addressed`
+# (eventKey: that reviewer) and are never reviewed.
 # Prints the review-inbox source contract:
 #   <prId> TAB <prUrl> TAB <slackLink> TAB <kind> TAB <eventKey>
 #
@@ -18,7 +18,6 @@ source ~/.secrets 2>/dev/null || true
 : "${ADO_PAT:?ADO_PAT is not set (expected in ~/.secrets)}"
 
 slack() { curl -fsS -H "Authorization: Bearer $SLACK_MCP_XOXP_TOKEN" "$@"; }
-ado() { curl -fsS -H "Authorization: Basic $(printf ':%s' "$ADO_PAT" | base64 -w 0)" "$1"; }
 
 me=$(slack https://slack.com/api/auth.test | jq -r .user_id)
 after=$(date -d "-$((REVIEW_INBOX_MAX_AGE_DAYS + 1)) days" +%F)
@@ -53,20 +52,17 @@ requests=$(jq -r --arg me "$me" '
 
 [ -n "$requests" ] || exit 0
 
-ado_me=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/connectionData" | jq -r .authenticatedUser.id)
+me_ado=$(ado_me)
 
 while IFS=$'\t' read -r id url permalink kind; do
-  wanted=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
-    jq -r --arg me "$ado_me" --arg kind "$kind" --arg skip "$REVIEW_INBOX_SKIP_REVIEWED_BY" '
+  pr=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1") || continue
+  by=$(handled_by_other <<<"$pr")
+  wanted=$(jq -r --arg me "$me_ado" --arg kind "$kind" --arg by "$by" '
       ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
-      | ($skip | split("\n") | map(select(length > 0))) as $names
-      | ([.reviewers[]? | select(.vote != 0 and (.displayName as $n | $names | index($n))) | .displayName]
-         + (if .status == "completed" and (.closedBy.displayName as $n | $names | index($n))
-            then [.closedBy.displayName] else [] end)) as $by
       | if .createdBy.id == $me then "no"
-        elif $kind == "review" and $vote == 0 and ($by | length) > 0 then "addressed:\($by[0])"
+        elif $kind == "review" and $by != "" then "addressed:\($by)"
         elif .status == "active" and (if $kind == "review" then $vote == 0 else $vote != 10 end) then "yes"
-        else "no" end') || continue
+        else "no" end' <<<"$pr") || continue
   case $wanted in
     yes) printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$permalink" "$kind" "$permalink" ;;
     addressed:*) printf '%s\t%s\t%s\taddressed\t%s\n' "$id" "$url" "$permalink" "${wanted#addressed:}" ;;

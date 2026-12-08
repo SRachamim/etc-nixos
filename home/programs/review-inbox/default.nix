@@ -12,13 +12,18 @@ let
   cfg = config.programs.review-inbox;
   inherit (lib) mkOption types;
 
+  # Shared helpers prepended to a script: ado.sh (ADO calls and the
+  # handled-by-someone-else rule) for every command and source, and
+  # claude-sessions.sh (finding PR conversations) for the two commands.
+  withLibs = libs: file: lib.concatMapStrings (l: builtins.readFile l + "\n") libs + builtins.readFile file;
+
   source = name: inputs: env: pkgs.writeShellApplication {
     name = "review-inbox-source-${name}";
     runtimeInputs = inputs;
     runtimeEnv = env;
     # Sources read tokens from ~/.secrets at runtime.
     excludeShellChecks = [ "SC1090" ];
-    text = builtins.readFile ./sources/${name}.sh;
+    text = withLibs [ ./ado.sh ] ./sources/${name}.sh;
   };
 
   # A login shell's PATH. launchd's lacks ~/.local/bin, where the native
@@ -35,9 +40,6 @@ let
   );
 
   label = "org.nix-community.home.review-inbox";
-
-  # Both commands find PR conversations (running or on disk) the same way.
-  withSessions = file: builtins.readFile ./claude-sessions.sh + "\n" + builtins.readFile file;
 
   sources = {
     slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
@@ -71,10 +73,11 @@ let
       REVIEW_INBOX_LABEL = label;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_FOLLOW_UP_DAYS = toString cfg.followUpDays;
+      REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
     };
     # inbox.sh sources ~/.secrets for the ADO token (closing finished PRs).
     excludeShellChecks = [ "SC1090" ];
-    text = withSessions ./inbox.sh;
+    text = withLibs [ ./ado.sh ./claude-sessions.sh ] ./inbox.sh;
   };
   history = pkgs.writeShellApplication {
     name = "review-inbox-history";
@@ -93,7 +96,7 @@ let
     };
     # history.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
-    text = withSessions ./history.sh;
+    text = withLibs [ ./ado.sh ./claude-sessions.sh ] ./history.sh;
   };
 in
 {
@@ -127,7 +130,7 @@ in
     skipReviewedBy = mkOption {
       type = types.listOf types.str;
       default = [ "Gilad Dayagi" ];
-      description = "ADO display names whose vote or merge marks a Slack-requested PR as handled: it's listed in the history TUI as `by <name>` but not reviewed.";
+      description = "ADO display names whose vote or merge makes a PR theirs to finish, unless you already voted or commented on it: it isn't reviewed or listed in the history TUI, and its review window is closed (the conversation is kept).";
     };
 
     maxAgeDays = mkOption {

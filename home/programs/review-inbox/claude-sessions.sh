@@ -1,6 +1,6 @@
 # Locating Claude Code conversations, shared by review-inbox and its
-# history TUI (prepended to both scripts). Needs REVIEW_INBOX_REPO and
-# REVIEW_INBOX_FOLLOW_UP_DAYS.
+# history TUI (prepended to both scripts). Needs REVIEW_INBOX_REPO,
+# REVIEW_INBOX_FOLLOW_UP_DAYS, GNU grep and GNU sed.
 
 claude_sessions=$HOME/.claude/sessions # <pid>.json per running Claude process
 claude_projects=$HOME/.claude/projects # <cwd with / and . as ->/<sessionId>.jsonl
@@ -66,4 +66,36 @@ find_conversation() {
         break
       fi
     done || true
+}
+
+# The last review-pipeline command in a session's transcript and its
+# arguments: <command> TAB <args>.
+last_command() {
+  local file
+  file=$(transcript "$1")
+  [ -n "$file" ] || { printf '\t'; return; }
+  grep '"type":"user"' "$file" |
+    grep -o '<command-name>/[a-z0-9-]*-g</command-name>\\n<command-args>[^<]*' |
+    grep -E '/(prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review)-g<' |
+    tail -1 |
+    sed -E 's|<command-name>/([a-z0-9-]*)</command-name>\\n<command-args>(.*)|\1\t\2|' || printf '\t'
+}
+
+# A session whose last pipeline command is a review step.
+is_reviewing_command() {
+  case $1 in prepare-review-g | review-pr-g | review-pr-fixes-g) return 0 ;; *) return 1 ;; esac
+}
+
+# How many PR conversations (prs.tsv) are reviewing right now: running,
+# not idle, and on a review step (not triage, drafting or submitting).
+# review-inbox's parallel limit counts these, not open windows.
+reviewing_count() {
+  local live id sid n=0
+  live=$(live_sessions)
+  while IFS=$'\t' read -r id sid _; do
+    [ -n "$sid" ] || continue
+    awk -F'\t' -v s="$sid" '$1 == s && $4 != "idle" { found = 1 } END { exit !found }' <<<"$live" || continue
+    is_reviewing_command "$(last_command "$sid" | cut -f1)" && n=$((n + 1))
+  done <"$1"
+  echo "$n"
 }

@@ -143,7 +143,11 @@ link), such as one you started yourself, and adopts it instead of duplicating it
 Slack-sourced prompts carry the message link, so the review reads the thread and
 reacts `:eyes:`. Slack search needs the `search:read` scope on
 `SLACK_MCP_XOXP_TOKEN` for DMs and mentions; the channel scan and thread replies
-read history and work without it. At most `maxOpen` windows are open at a time.
+read history and work without it. At most `maxOpen` (3) conversations review at
+a time: one running a review step (`/prepare-review-g`, `/review-pr-g`,
+`/review-pr-fixes-g`), not one waiting for your triage. When a review finishes
+and PRs are queued, a Claude Code Stop hook (`review-inbox stopped`) polls at
+once, so the next one starts without waiting for the schedule.
 
 The agent stops with the raw findings. Jump to the window (from `Ctrl+b v` or
 `workmux dashboard`), review the PR yourself, add your notes with
@@ -156,7 +160,7 @@ done; a later follow-up resumes the conversation.
 - `review-inbox poll --dry-run` lists what the next poll would do
   (`new`, which opens or adopts, and `follow`, which sends or resumes).
 - `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
-  poll, next poll, open windows), then every PR review-inbox opened from Slack,
+  poll, next poll, how many are reviewing), then every PR review-inbox opened from Slack,
   newest first, with target branch, work items,
   author, review rounds, status and agent state. STATUS follows the review:
   `queued` (waiting for a free window), `adopted` (an existing conversation was

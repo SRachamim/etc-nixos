@@ -60,7 +60,7 @@ let
 
   inbox = pkgs.writeShellApplication {
     name = "review-inbox";
-    runtimeInputs = with pkgs; [ coreutils curl findutils gawk gnugrep jq config.programs.tmux.package ];
+    runtimeInputs = with pkgs; [ coreutils curl findutils gawk gnugrep gnused jq config.programs.tmux.package ];
     runtimeEnv = {
       REVIEW_INBOX_SOURCES = lib.concatStringsSep "\n"
         (lib.mapAttrsToList (name: pkg: "${name}=${lib.getExe pkg}") sources);
@@ -145,7 +145,7 @@ in
     maxOpen = mkOption {
       type = types.ints.positive;
       default = 3;
-      description = "Most review windows open at once; further requests wait for a later poll.";
+      description = "Most conversations reviewing at once (running a review step, not waiting for your triage); further requests wait until one finishes.";
     };
 
     interval = mkOption {
@@ -164,6 +164,11 @@ in
   config = lib.mkIf cfg.enable (lib.mkMerge [
     {
       home.packages = [ inbox history ];
+      # A finished review starts the next queued one without waiting for
+      # the next scheduled poll.
+      programs.claude-code.settings.hooks.Stop = [
+        { hooks = [ { type = "command"; command = "${lib.getExe inbox} stopped"; } ]; }
+      ];
       programs.tmux.extraConfig = ''
         # --- review-inbox ---
         bind v display-popup -E -w 90% -h 80% "review-inbox history"

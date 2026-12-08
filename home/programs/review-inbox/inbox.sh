@@ -14,7 +14,8 @@
 # session of that name. A fixes event goes to the same conversation:
 # typed into its pane when it runs idle anywhere, deferred while it's busy,
 # or resumed in a new window when no process runs it. At most
-# REVIEW_INBOX_MAX_OPEN windows are open; the rest wait for a later poll.
+# REVIEW_INBOX_MAX_OPEN conversations are reviewing at once; the rest wait,
+# and a review that finishes polls again (the `stopped` Claude Code hook).
 # Every prompt is /prepare-review-g; workmux dashboard lists the windows.
 # Windows of merged or abandoned PRs are closed at the start of each poll.
 
@@ -36,6 +37,7 @@ Usage: review-inbox <command>
   list              Show the PRs with a review conversation
   open <prId>       Focus the PR's window, resuming its conversation if it was closed
   history           Browse the review history (TUI)
+  stopped           Claude Code Stop hook: poll when a review ends and PRs wait
 USAGE
 }
 
@@ -91,10 +93,6 @@ uuid() {
     $(((16#${h:16:1} & 3) | 8)) "${h:17:3}" "${h:20:12}"
 }
 
-open_windows() {
-  tmux list-windows -t "=$session" -F '#W' 2>/dev/null | grep -c '^review-' || true
-}
-
 # A window whose claude fails stays open with the exit status, instead of
 # vanishing before anyone sees why.
 keep_on_failure() {
@@ -119,7 +117,7 @@ window_id() {
 # Every real poll leaves one polls.tsv row, even when it fails midway; the
 # history TUI reads it for the poller's status. result: ok, skipped (no
 # tmux server) or exit-<code>.
-poll_start=0 poll_trigger=manual poll_opened=0 poll_followed=0 poll_result=
+poll_start=0 poll_trigger=${REVIEW_INBOX_TRIGGER:-manual} poll_opened=0 poll_followed=0 poll_result=
 record_poll() {
   local code=$1
   rm -f "$lock"
@@ -158,7 +156,9 @@ poll() {
     tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
   close_finished
 
-  local slots=$((REVIEW_INBOX_MAX_OPEN - $(open_windows)))
+  # Reviews running at once, not windows: one waiting for your triage
+  # doesn't hold a slot.
+  local slots=$((REVIEW_INBOX_MAX_OPEN - $(reviewing_count "$prs")))
   : >"$queue.tmp"
   local action id arg key src sid name prompt now live pane status
   while IFS=$'\t' read -r action id arg key src sid; do
@@ -264,6 +264,21 @@ close_finished() {
     done
 }
 
+# Claude Code Stop hook (session JSON on stdin), run after every turn of
+# every session: when a review conversation just finished a review step
+# and PRs wait in the queue, poll so the next review starts now rather
+# than at the next scheduled poll. The delay lets the session register as
+# idle first, so it doesn't count as still reviewing.
+stopped() {
+  local sid
+  sid=$(jq -r '.session_id // empty' 2>/dev/null || true)
+  [ -n "$sid" ] && [ -s "$queue" ] || return 0
+  awk -F'\t' -v s="$sid" '$2 == s { found = 1 } END { exit !found }' "$prs" 2>/dev/null || return 0
+  is_reviewing_command "$(last_command "$sid" | cut -f1)" || return 0
+  log "review $sid finished; polling for the next queued PR"
+  (sleep 10; REVIEW_INBOX_TRIGGER=review-done exec "$0" poll) </dev/null >>"$HOME/Library/Logs/review-inbox.log" 2>&1 &
+}
+
 list() {
   [ -s "$prs" ] || return 0
   local id sid src epoch arg
@@ -277,5 +292,6 @@ case ${1:-} in
   list) list ;;
   open) open_pr "${2:?usage: review-inbox open <prId>}" ;;
   history) shift; exec review-inbox-history "$@" ;;
+  stopped) stopped ;;
   *) usage; exit 2 ;;
 esac

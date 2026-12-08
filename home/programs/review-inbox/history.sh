@@ -84,9 +84,7 @@ header() {
     printf ' · no polls yet'
   fi
 
-  local open
-  open=$(tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -c '^review-' || true)
-  printf ' · %s/%s windows\n' "$open" "$REVIEW_INBOX_MAX_OPEN"
+  printf ' · %s/%s reviewing\n' "$(reviewing_count "$prs")" "$REVIEW_INBOX_MAX_OPEN"
   printf '\033[2m%-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
     OPENED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
 }
@@ -101,19 +99,6 @@ pr_workitems() {
   ids=$(ado "https://dev.azure.com/$org/$project/_apis/git/repositories/$1/pullRequests/$2/workitems?api-version=7.1" |
     jq -r '[.value[].id] | join(",")' 2>/dev/null) 2>/dev/null || ids=""
   printf '%s\t%s\n' "$2" "$ids"
-}
-
-# The last review-pipeline command in a session's transcript and its
-# arguments: <command> TAB <args>.
-last_command() {
-  local file
-  file=$(transcript "$1")
-  [ -n "$file" ] || { printf '\t'; return; }
-  grep '"type":"user"' "$file" |
-    grep -o '<command-name>/[a-z0-9-]*-g</command-name>\\n<command-args>[^<]*' |
-    grep -E '/(prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review)-g<' |
-    tail -1 |
-    sed -E 's|<command-name>/([a-z0-9-]*)</command-name>\\n<command-args>(.*)|\1\t\2|' || printf '\t'
 }
 
 rows() {

@@ -1,6 +1,7 @@
 # review-inbox: pull-based PR reviews. Polls Slack for review requests
 # and "fixes addressed" follow-ups (PRs not sent via Slack are ignored), and keeps one Claude conversation per
-# PR (tmux window and session `review-<id>`) running /prepare-review-g,
+# PR (tmux window and session `review-<id>`, or a conversation already
+# reviewing it, such as one the user started) running /prepare-review-g,
 # so drafted reviews wait in `workmux dashboard` for /submit-review-g.
 #
 # Each source is a separate command printing <prId> TAB <prUrl> TAB
@@ -35,6 +36,9 @@ let
 
   label = "org.nix-community.home.review-inbox";
 
+  # Both commands find PR conversations (running or on disk) the same way.
+  withSessions = file: builtins.readFile ./claude-sessions.sh + "\n" + builtins.readFile file;
+
   sources = {
     slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
       REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
@@ -56,7 +60,7 @@ let
 
   inbox = pkgs.writeShellApplication {
     name = "review-inbox";
-    runtimeInputs = with pkgs; [ coreutils curl gawk gnugrep jq config.programs.tmux.package ];
+    runtimeInputs = with pkgs; [ coreutils curl findutils gawk gnugrep jq config.programs.tmux.package ];
     runtimeEnv = {
       REVIEW_INBOX_SOURCES = lib.concatStringsSep "\n"
         (lib.mapAttrsToList (name: pkg: "${name}=${lib.getExe pkg}") sources);
@@ -66,10 +70,11 @@ let
       REVIEW_INBOX_WINDOW_PATH = userPath;
       REVIEW_INBOX_LABEL = label;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
+      REVIEW_INBOX_FOLLOW_UP_DAYS = toString cfg.followUpDays;
     };
     # inbox.sh sources ~/.secrets for the ADO token (closing finished PRs).
     excludeShellChecks = [ "SC1090" ];
-    text = builtins.readFile ./inbox.sh;
+    text = withSessions ./inbox.sh;
   };
   history = pkgs.writeShellApplication {
     name = "review-inbox-history";
@@ -83,11 +88,12 @@ let
       REVIEW_INBOX_MAX_OPEN = toString cfg.maxOpen;
       REVIEW_INBOX_SESSION = cfg.tmuxSession;
       REVIEW_INBOX_REPO = cfg.repoPath;
+      REVIEW_INBOX_FOLLOW_UP_DAYS = toString cfg.followUpDays;
       REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
     };
     # history.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
-    text = builtins.readFile ./history.sh;
+    text = withSessions ./history.sh;
   };
 in
 {

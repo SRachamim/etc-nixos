@@ -6,17 +6,21 @@
 # where kind is `review` (a new request) or `fixes` (the author addressed
 # an earlier review) and eventKey identifies the event across polls.
 #
-# Each PR gets a tmux window `review-<id>` in REVIEW_INBOX_SESSION running
-# a Claude session named `review-<id>` with a session ID kept in prs.tsv.
-# A fixes event goes to the same conversation: typed into the open window,
-# or resumed in a new window when it was closed. At most
+# Each PR gets one Claude conversation, its session ID kept in prs.tsv.
+# Before opening one, the poll looks for a conversation that already
+# reviews the PR (named `review-<id>`, or one that ran a review command
+# on it), such as one the user started, and adopts it instead. Otherwise
+# it opens a tmux window `review-<id>` in REVIEW_INBOX_SESSION running a
+# session of that name. A fixes event goes to the same conversation:
+# typed into its pane when it runs idle anywhere, deferred while it's busy,
+# or resumed in a new window when no process runs it. At most
 # REVIEW_INBOX_MAX_OPEN windows are open; the rest wait for a later poll.
 # Every prompt is /prepare-review-g; workmux dashboard lists the windows.
 # Windows of merged or abandoned PRs are closed at the start of each poll.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/review-inbox
 prs=$state_dir/prs.tsv       # prId TAB sessionId TAB source TAB epoch TAB slackLink-or-url
-events=$state_dir/events.tsv # prId TAB eventKey TAB epoch TAB action (new/send/resume/mark)
+events=$state_dir/events.tsv # prId TAB eventKey TAB epoch TAB action (new/adopt/send/resume/mark)
 polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followedUp TAB result
 lock=$state_dir/polling      # PID of the running poll
 queue=$state_dir/queue.tsv   # prId TAB prompt argument TAB source: waiting for a free window (last poll)
@@ -53,21 +57,18 @@ collect() {
 # Turn source lines into actions, oldest PR first (no empty fields: bash
 # `read` with a tab IFS merges consecutive tabs):
 #   <action> TAB <prId> TAB <arg> TAB <eventKey> TAB <source> TAB <sessionId>
-# action: `new` (open a review), `send` / `resume` (feed a fixes event to
+# action: `new` (open or adopt a review), `follow` (feed a fixes event to
 # the PR's conversation). Fixes for a PR without a conversation become a
 # new review; review-pr-g reads the user's earlier ADO threads anyway.
 # One action per PR per poll; its other unhandled fixes events become
 # `mark` (recorded as handled, so a round isn't followed up twice).
 plan() {
-  local windows
-  windows=$(tmux list-windows -t "=$session" -F '#W' 2>/dev/null || true)
   collect |
     sort -t$'\t' -k1,1n -k4,4r -k3,3r |
-    WINDOWS=$windows awk -F'\t' -v OFS='\t' -v prs="$prs" -v events="$events" '
+    awk -F'\t' -v OFS='\t' -v prs="$prs" -v events="$events" '
       BEGIN {
         while ((getline line < prs) > 0) { split(line, f, "\t"); sid[f[1]] = f[2] }
         while ((getline line < events) > 0) { split(line, f, "\t"); done[f[1] SUBSEP f[2]] }
-        n = split(ENVIRON["WINDOWS"], w, "\n"); for (i = 1; i <= n; i++) open[w[i]]
       }
       ($1 in acted) {
         if ($4 == "fixes" && !(($1 SUBSEP $5) in done)) print "mark", $1, "-", $5, $6, "-"
@@ -78,10 +79,7 @@ plan() {
       $4 == "addressed" { if (!($1 in sid)) print "addressed", $1, ($3 != "" ? $3 : $2), $5, $6, "-"; acted[$1]; next }
       {
         arg = ($3 != "" ? $3 : $2)
-        if (!($1 in sid)) action = "new"
-        else if (("review-" $1) in open) action = "send"
-        else action = "resume"
-        print action, $1, arg, $5, $6, ($1 in sid ? sid[$1] : "-")
+        print ($1 in sid ? "follow" : "new"), $1, arg, $5, $6, ($1 in sid ? sid[$1] : "-")
         acted[$1]
       }'
 }
@@ -111,7 +109,7 @@ spawn_window() {
   local tmux_bin
   tmux_bin=$(command -v tmux)
   PATH=$REVIEW_INBOX_WINDOW_PATH "$tmux_bin" new-window -d -t "=$session:" -n "$1" \
-    -c "$REVIEW_INBOX_REPO" "$(keep_on_failure "$2")"
+    -c "${3:-$REVIEW_INBOX_REPO}" "$(keep_on_failure "$2")"
 }
 
 window_id() {
@@ -162,7 +160,7 @@ poll() {
 
   local slots=$((REVIEW_INBOX_MAX_OPEN - $(open_windows)))
   : >"$queue.tmp"
-  local action id arg key src sid name prompt now
+  local action id arg key src sid name prompt now live pane status
   while IFS=$'\t' read -r action id arg key src sid; do
     name=review-$id
     prompt="/prepare-review-g $arg"
@@ -176,26 +174,45 @@ poll() {
         fi
         continue
         ;;
-      send)
-        tmux send-keys -t "$(window_id "$id")" -l "$prompt"
-        tmux send-keys -t "$(window_id "$id")" Enter
-        poll_followed=$((poll_followed + 1))
-        ;;
-      resume | new)
-        if [ "$slots" -le 0 ]; then
+      new)
+        # Started elsewhere (e.g. by the user): track it, don't duplicate it.
+        sid=$(find_conversation "$id" "$arg")
+        if [ -n "$sid" ]; then
+          action=adopt
+          printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
+        elif [ "$slots" -le 0 ]; then
           printf '%s\t%s\t%s\n' "$id" "$arg" "$src" >>"$queue.tmp"
           continue
-        fi
-        if [ "$action" = new ]; then
+        else
           sid=$(uuid)
           printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
           spawn_window "$name" "claude --session-id $sid --name $name '$prompt'"
           poll_opened=$((poll_opened + 1))
-        else
-          spawn_window "$name" "claude --resume $sid '$prompt'"
-          poll_followed=$((poll_followed + 1))
+          slots=$((slots - 1))
         fi
-        slots=$((slots - 1))
+        ;;
+      follow)
+        # Never a second process on a running session: type into its pane,
+        # and only when it's idle, so nothing lands mid-turn or mid-typing.
+        live=$(live_pane "$sid")
+        if [ -n "$live" ]; then
+          IFS=$'\t' read -r pane status <<<"$live"
+          if [ "$status" != idle ] || [ "$pane" = - ]; then
+            log "defer $name: its conversation is $status"
+            continue
+          fi
+          action=send
+          tmux send-keys -t "$pane" -l "$prompt"
+          tmux send-keys -t "$pane" Enter
+        elif [ "$slots" -le 0 ]; then
+          printf '%s\t%s\t%s\n' "$id" "$arg" "$src" >>"$queue.tmp"
+          continue
+        else
+          action=resume
+          spawn_window "$name" "claude --resume $sid '$prompt'" "$(session_cwd "$sid")"
+          slots=$((slots - 1))
+        fi
+        poll_followed=$((poll_followed + 1))
         ;;
     esac
     printf '%s\t%s\t%s\t%s\n' "$id" "$key" "$now" "$action" >>"$events"
@@ -204,23 +221,23 @@ poll() {
   mv "$queue.tmp" "$queue"
 }
 
-# Focus the PR's window from the current tmux client; reopen the
-# conversation with claude --resume when its window was closed.
+# Focus the pane running the PR's conversation, wherever it is; reopen it
+# with claude --resume in a new window when no process runs it.
 open_pr() {
-  local id=$1 sid wid
+  local id=$1 sid pane
   sid=$(awk -F'\t' -v id="$id" '$1 == id { print $2; exit }' "$prs" 2>/dev/null)
   if [ -z "$sid" ]; then
     echo "review-inbox: no review conversation for PR $id" >&2
     return 1
   fi
-  tmux has-session -t "=$session" 2>/dev/null ||
-    tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
-  wid=$(window_id "$id")
-  if [ -z "$wid" ]; then
-    spawn_window "review-$id" "claude --resume $sid"
-    wid=$(window_id "$id")
+  pane=$(live_pane "$sid" | cut -f1)
+  if [ -z "$pane" ] || [ "$pane" = - ]; then
+    tmux has-session -t "=$session" 2>/dev/null ||
+      tmux new-session -d -s "$session" -n inbox -c "$REVIEW_INBOX_REPO"
+    spawn_window "review-$id" "claude --resume $sid" "$(session_cwd "$sid")"
+    pane=$(window_id "$id")
   fi
-  tmux switch-client -t "$wid"
+  tmux switch-client -t "$pane"
 }
 
 # Close the windows of PRs that were merged or abandoned. Their

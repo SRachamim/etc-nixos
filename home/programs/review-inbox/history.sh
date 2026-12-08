@@ -15,9 +15,6 @@ prs=$state_dir/prs.tsv
 events=$state_dir/events.tsv
 queue=$state_dir/queue.tsv
 addressed=$state_dir/addressed.tsv
-# Claude Code keeps a session's transcript under its working directory
-# with / and . turned into -.
-transcripts=$HOME/.claude/projects/$(tr '/.' '--' <<<"$REVIEW_INBOX_REPO")
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
 self=$0
@@ -109,8 +106,9 @@ pr_workitems() {
 # The last review-pipeline command in a session's transcript and its
 # arguments: <command> TAB <args>.
 last_command() {
-  local file=$transcripts/$1.jsonl
-  [ -f "$file" ] || { printf '\t'; return; }
+  local file
+  file=$(transcript "$1")
+  [ -n "$file" ] || { printf '\t'; return; }
   grep '"type":"user"' "$file" |
     grep -o '<command-name>/[a-z0-9-]*-g</command-name>\\n<command-args>[^<]*' |
     grep -E '/(prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review)-g<' |
@@ -149,7 +147,17 @@ rows() {
     xargs -r -P8 -n2 "$self" _wi "$tmp/wi"
   find "$tmp/wi" -type f -exec cat {} + >"$tmp/wi.tsv" 2>/dev/null || true
 
-  tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W	#{@workmux_status}' 2>/dev/null >"$tmp/windows.tsv" || true
+  # Agent state per PR: review-inbox's window, overridden by the pane that
+  # runs the PR's conversation, wherever it is (adopted ones live elsewhere).
+  {
+    tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W	#{@workmux_status}' 2>/dev/null || true
+    live_sessions >"$tmp/live.tsv"
+    awk -F'\t' -v OFS='\t' 'NR == FNR { pane[$1] = $3; next } $3 ~ /^slack/ && pane[$2] ~ /^%/ { print $1, pane[$2] }' \
+      "$tmp/live.tsv" "$prs" |
+      while IFS=$'\t' read -r id pane; do
+        printf 'review-%s\t%s\n' "$id" "$(tmux display-message -p -t "$pane" '#{@workmux_status}' 2>/dev/null)"
+      done
+  } >"$tmp/windows.tsv"
 
   jq -r -n \
     --arg me "$me" --arg org "$org" \
@@ -166,6 +174,7 @@ rows() {
        | map({key: .[0][0], value: length}) | from_entries) as $rounds
     | (lines($wi) | map({key: .[0], value: ((.[1] // "") | split(",") | map(select(length > 0)))}) | from_entries) as $wis
     | (lines($windows) | map({key: .[0], value: (.[1] // "")}) | from_entries) as $agents
+    | (lines($events) | map(select(.[3] == "adopt") | {key: .[0], value: true}) | from_entries) as $adopted
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
     | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
     | ($skip | split("\n") | map(select(length > 0))) as $skipNames
@@ -186,7 +195,8 @@ rows() {
          | {"󰔠": "󰔠 working", "󰀪": "󰀪 waiting", "󰄴": "󰄴 done"}[$g] // (if $g == "" then "open" else $g end)
        elif $tracked[$id] then "closed" else "–" end) as $agent
     # Handled by someone in skipReviewedBy (and not by the user): by <name>.
-    # Lifecycle: queued → starting → reviewing → to triage ⇄ triaging →
+    # Lifecycle: queued (or adopted: a conversation found already reviewing
+    # it) → starting → reviewing → to triage ⇄ triaging →
     # drafting → drafted → submitting → approved / suggested / commented /
     # waiting author / rejected → merged / abandoned. Off the path: needs
     # input (permission prompt), paused (window closed before submitting),
@@ -204,6 +214,7 @@ rows() {
        elif $failedIds[$id] then ["failed", "31;1"]
        elif $queued[$id] then ["queued", "90"]
        elif $state == "waiting" then ["needs input", "33;1"]
+       elif $adopted[$id] and $cmd == "" then ["adopted", "36"]
        elif $state == "none" then (if $cmd == "submit-review-g" or $cmd == "" then $verdict else ["paused", "90"] end)
        elif $state == "open" or $cmd == "" then ["starting", "36"]
        elif $cmd == "triage-finding-g" then (if $state == "working" then ["triaging", "33"] else ["to triage", "36;1"] end)
@@ -232,7 +243,7 @@ rows() {
 }
 
 preview() {
-  local id=$1 me json repo iterations
+  local id=$1 me json repo iterations sid pane
   me=$(ado_me)
   json=$(pr_json "$id") || { echo "Can't load PR $id"; return; }
   repo=$(jq -r .repository.id <<<"$json")
@@ -267,11 +278,17 @@ preview() {
     awk -F'\t' -v id="$id" '$1 == id {
       printf "\n\033[2mSession\033[0m  %s\n", $2
       if ($5 ~ /slack\.com/) printf "\033[2mSlack\033[0m    \033[34m%s\033[0m\n", $5 }' "$prs"
-    if tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -qx "review-$id"; then
+    sid=$(awk -F'\t' -v id="$id" '$1 == id { print $2; exit }' "$prs")
+    pane=$(live_pane "$sid" | cut -f1)
+    if [ -z "$pane" ] || [ "$pane" = - ]; then
+      pane="=$REVIEW_INBOX_SESSION:review-$id"
+      tmux list-windows -t "=$REVIEW_INBOX_SESSION" -F '#W' 2>/dev/null | grep -qx "review-$id" || pane=
+    fi
+    if [ -n "$pane" ]; then
       printf '\n\033[1;4mAgent (review-%s)\033[0m\n' "$id"
       # -e keeps the agent's own colours; drop lines that are blank once
       # the escape codes are stripped.
-      tmux capture-pane -p -e -t "=$REVIEW_INBOX_SESSION:review-$id" |
+      tmux capture-pane -p -e -t "$pane" |
         awk '{ t = $0; gsub(/\033\[[0-9;:]*[A-Za-z]/, "", t); if (t ~ /[^[:space:]]/) print }' | tail -15
     fi
   fi

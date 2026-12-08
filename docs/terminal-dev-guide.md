@@ -116,7 +116,11 @@ its own session.
 
 `review-inbox poll` keeps one Claude conversation per PR, named `review-<PR id>`
 in a window of the same name in the `reviews` tmux session, and feeds it
-`/prepare-review-g`:
+`/prepare-review-g`. Before opening one it looks for a conversation already
+reviewing the PR (a running one named `review-<PR id>`, or a transcript from the
+last `followUpDays` with that name or a review command on the PR or its Slack
+link), such as one you started yourself, and adopts it instead of duplicating it.
+
 
 - **Review requests**: Slack DMs and mentions from the last `maxAgeDays` that
   link an active ADO PR still waiting for your vote; and PR links posted by
@@ -130,9 +134,11 @@ in a window of the same name in the `reviews` tmux session, and feeds it
   in the history TUI resumes the conversation if you need it.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
   fixed, addressed or is ready for re-review; and the thread author's reply after
-  your last reply in a review thread (within `followUpDays`). The prompt goes to
-  the PR's open window, or resumes its conversation in a new window, so
-  `/review-pr-fixes-g` runs where the first review ran.
+  your last reply in a review thread (within `followUpDays`). The prompt is typed
+  into the pane running the PR's conversation, wherever it is, once it's idle
+  (deferred to a later poll while it's busy), or resumes the conversation in a
+  new window when nothing runs it, so `/review-pr-fixes-g` runs where the first
+  review ran.
 
 Slack-sourced prompts carry the message link, so the review reads the thread and
 reacts `:eyes:`. Slack search needs the `search:read` scope on
@@ -148,19 +154,20 @@ done; a later follow-up resumes the conversation.
 - A launchd agent polls at login, after `switch`, and every `interval` seconds
   (default 600) while a tmux server runs; it logs to `~/Library/Logs/review-inbox.log`.
 - `review-inbox poll --dry-run` lists what the next poll would do
-  (`new`, `send`, `resume`).
+  (`new`, which opens or adopts, and `follow`, which sends or resumes).
 - `Ctrl+b v` opens the review history TUI: the poller's status (up since, last
   poll, next poll, open windows), then every PR review-inbox opened from Slack,
   newest first, with target branch, work items,
   author, review rounds, status and agent state. STATUS follows the review:
-  `queued` (waiting for a free window), `starting`, `reviewing` /
+  `queued` (waiting for a free window), `adopted` (an existing conversation was
+  found), `starting`, `reviewing` /
   `re-reviewing`, `to triage` (your turn: `/triage-finding-g`), `triaging`,
   `drafting`, `drafted` (ready for `/submit-review-g`), `submitting`, then your
   verdict (`approved`, `suggested`, `commented`, `waiting author`, `rejected`)
   and `merged` / `abandoned`; off the path: `needs input` (permission prompt),
   `paused` (window closed before submitting), `failed` (claude exited). The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
-  the PR's window (resuming a closed conversation), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
+  the pane running the PR's conversation (resuming a closed one), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,
   with `reviewing…` while their agent works) and `^r` refreshes; it also
   refreshes every 30s.

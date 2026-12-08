@@ -169,10 +169,10 @@ done; a later follow-up resumes the conversation.
   moves a PR down), with target branch, work items,
   author, review rounds, status and agent state. STATUS follows the review:
   `queued` (waiting for a free window), `adopted` (an existing conversation was
-  found), `starting`, `reviewing` /
+  found), `starting` (a fresh window, before its first review command), `reviewing` /
   `re-reviewing`, `to triage` (your turn: `/triage-finding-g`), `triaging`,
   `drafting`, `drafted` (ready for `/submit-review-g`), `submitting`, then your
-  verdict (`approved`, `suggested`, `commented`, `waiting author`, `rejected`);
+  verdict (`approved`, `approved w/ sugg`, `commented`, `waiting author`, `rejected`);
   off the path: `needs input` (permission prompt),
   `paused` (window closed before submitting), `failed` (claude exited). The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to

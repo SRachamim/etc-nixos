@@ -204,14 +204,14 @@ rows() {
     # filtered out below with merged and abandoned.
     # Lifecycle: queued (or adopted: a conversation found already reviewing
     # it) → starting → reviewing → to triage ⇄ triaging →
-    # drafting → drafted → submitting → approved / suggested / commented /
+    # drafting → drafted → submitting → approved / approved w/ sugg / commented /
     # waiting author / rejected → merged / abandoned. Off the path: needs
     # input (permission prompt), paused (window closed before submitting),
     # failed (claude exited with an error).
     | ($phase[$id].cmd // "") as $cmd
     | ($agent | if test("working") then "working" elif test("waiting") then "waiting"
                 elif test("done") then "done" elif . == "open" then "open" else "none" end) as $state
-    | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["suggested", "32"]
+    | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["approved w/ sugg", "32"]
        elif $vote == -5 then ["waiting author", "33"] elif $vote == -10 then ["rejected", "31"]
        elif $cmd == "submit-review-g" then ["commented", "34"] else ["to review", "36"] end) as $verdict
     | (if ($by | length) > 0 and $vote == 0 and $cmd != "submit-review-g"
@@ -222,12 +222,19 @@ rows() {
        elif $queued[$id] then ["queued", "90"]
        elif $state == "waiting" then ["needs input", "33;1"]
        elif $adopted[$id] and $cmd == "" then ["adopted", "36"]
-       elif $state == "none" then (if $cmd == "submit-review-g" or $cmd == "" then $verdict else ["paused", "90"] end)
-       elif $state == "open" or $cmd == "" then ["starting", "36"]
-       elif $cmd == "triage-finding-g" then (if $state == "working" then ["triaging", "33"] else ["to triage", "36;1"] end)
-       elif $cmd == "draft-review-g" then (if $state == "working" then ["drafting", "33"] else ["drafted", "36;1"] end)
-       elif $cmd == "submit-review-g" then (if $state == "working" then ["submitting", "33"] else $verdict end)
-       elif $state == "working" then (if ($rounds[$id] // 0) > 1 then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
+       elif $state == "working" then
+         (if $cmd == "triage-finding-g" then ["triaging", "33"]
+          elif $cmd == "draft-review-g" then ["drafting", "33"]
+          elif $cmd == "submit-review-g" then ["submitting", "33"]
+          elif $cmd == "" then ["starting", "36"]
+          elif ($rounds[$id] // 0) > 1 then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
+       # Not working (idle, a resumed pane with no agent state yet, or no
+       # window): the last pipeline step and the vote decide. "starting" is
+       # only a fresh window whose conversation ran no review command yet.
+       elif $cmd == "submit-review-g" or $vote == 10 then $verdict
+       elif $cmd == "" then (if $state == "none" then $verdict else ["starting", "36"] end)
+       elif $state == "none" then ["paused", "90"]
+       elif $cmd == "draft-review-g" then ["drafted", "36;1"]
        else ["to triage", "36;1"] end) as [$label, $c]
     # Only PRs the user still has to take care of.
     | select($label | test("^(merged|abandoned|by )") | not)

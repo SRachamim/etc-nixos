@@ -298,7 +298,8 @@ ignore_pr() {
   awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored" ||
     printf '%s\t%s\n' "$id" "$(date +%s)" >>"$ignored"
   if [ -f "$queue" ]; then
-    awk -F'\t' -v id="$id" '$1 != id' "$queue" >"$queue.tmp" && mv "$queue.tmp" "$queue"
+    # Not $queue.tmp: a running poll writes that one.
+    awk -F'\t' -v id="$id" '$1 != id' "$queue" >"$queue.ignore" && mv "$queue.ignore" "$queue"
   fi
   wid=$(window_id "$id" 2>/dev/null || true)
   [ -z "$wid" ] || tmux kill-window -t "$wid"

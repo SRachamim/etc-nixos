@@ -170,7 +170,9 @@ done; a later follow-up resumes the conversation.
   author, review rounds, status and agent state. STATUS follows the review:
   `queued` (waiting for a free window), `adopted` (an existing conversation was
   found), `starting` (a fresh window, before its first review command), `reviewing` /
-  `re-reviewing`, `to triage` (your turn: `/triage-finding-g`), `triaging`,
+  `re-reviewing` (`/review-pr-fixes-g`), `to triage` (your turn:
+  `/triage-finding-g`) or `to retriage` (the same after a fixes re-review),
+  `triaging` / `retriaging`,
   `drafting`, `drafted` (ready for `/submit-review-g`), `submitting`, then your
   verdict (`approved`, `approved w/ sugg`, `commented`, `waiting author`, `rejected`);
   off the path: `needs input` (permission prompt),

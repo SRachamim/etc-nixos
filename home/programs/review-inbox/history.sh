@@ -118,10 +118,11 @@ rows() {
   # pipe's atomic write, so sharing stdout would interleave documents.
   find "$tmp/pr" -name '*.json' -size +0 -exec cat {} + | jq -s . >"$tmp/all.json"
 
-  # <prId> TAB <last review command> TAB <its arguments>, from the transcript.
+  # <prId> TAB <last pipeline command> TAB <its arguments> TAB <last
+  # review step>, from the transcript.
   awk -F'\t' '$3 ~ /^slack/ { print $1, $2 }' "$prs" |
     while read -r id sid; do
-      printf '%s\t%s\n' "$id" "$(last_command "$sid")"
+      printf '%s\t%s\t%s\n' "$id" "$(last_command "$sid")" "$(last_review_command "$sid" | cut -f1)"
     done >"$tmp/phases.tsv"
 
   # Windows whose claude exited with an error (kept open by review-inbox).
@@ -187,7 +188,7 @@ rows() {
     | (lines($events) | map(select(.[3] == "adopt") | {key: .[0], value: true}) | from_entries) as $adopted
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
     | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
-    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // "")}}) | from_entries) as $phase
+    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // ""), review: (.[3] // "")}}) | from_entries) as $phase
     | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
     | (.pullRequestId | tostring) as $id
@@ -207,8 +208,11 @@ rows() {
     # drafting → drafted → submitting → approved / approved w/ sugg / commented /
     # waiting author / rejected → merged / abandoned. Off the path: needs
     # input (permission prompt), paused (window closed before submitting),
-    # failed (claude exited with an error).
+    # failed (claude exited with an error). A fixes round runs
+    # re-reviewing → to retriage ⇄ retriaging → drafting → ...
     | ($phase[$id].cmd // "") as $cmd
+    # A fixes round (/review-pr-fixes-g): its triage is a retriage.
+    | (($phase[$id].review // "") == "review-pr-fixes-g") as $fixes
     | ($agent | if test("working") then "working" elif test("waiting") then "waiting"
                 elif test("done") then "done" elif . == "open" then "open" else "none" end) as $state
     | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["approved w/ sugg", "32"]
@@ -223,11 +227,11 @@ rows() {
        elif $state == "waiting" then ["needs input", "33;1"]
        elif $adopted[$id] and $cmd == "" then ["adopted", "36"]
        elif $state == "working" then
-         (if $cmd == "triage-finding-g" then ["triaging", "33"]
+         (if $cmd == "triage-finding-g" then (if $fixes then ["retriaging", "33"] else ["triaging", "33"] end)
           elif $cmd == "draft-review-g" then ["drafting", "33"]
           elif $cmd == "submit-review-g" then ["submitting", "33"]
           elif $cmd == "" then ["starting", "36"]
-          elif ($rounds[$id] // 0) > 1 then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
+          elif $cmd == "review-pr-fixes-g" then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
        # Not working (idle, a resumed pane with no agent state yet, or no
        # window): the last pipeline step and the vote decide. "starting" is
        # only a fresh window whose conversation ran no review command yet.
@@ -235,6 +239,7 @@ rows() {
        elif $cmd == "" then (if $state == "none" then $verdict else ["starting", "36"] end)
        elif $state == "none" then ["paused", "90"]
        elif $cmd == "draft-review-g" then ["drafted", "36;1"]
+       elif $fixes then ["to retriage", "35;1"]
        else ["to triage", "36;1"] end) as [$label, $c]
     # Only PRs the user still has to take care of.
     | select($label | test("^(merged|abandoned|by )") | not)

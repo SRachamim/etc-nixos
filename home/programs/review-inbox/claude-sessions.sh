@@ -71,14 +71,25 @@ find_conversation() {
 # The last review-pipeline command in a session's transcript and its
 # arguments: <command> TAB <args>.
 last_command() {
+  last_matching "$1" 'prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review'
+}
+
+# Session <sid>'s last review step (first review or fixes re-review),
+# same format: tells a fixes round from the first one.
+last_review_command() {
+  last_matching "$1" 'prepare-review|review-pr|review-pr-fixes'
+}
+
+# A command typed without arguments has no <command-args> part.
+last_matching() {
   local file
   file=$(transcript "$1")
   [ -n "$file" ] || { printf '\t'; return; }
   grep '"type":"user"' "$file" |
-    grep -o '<command-name>/[a-z0-9-]*-g</command-name>\\n<command-args>[^<]*' |
-    grep -E '/(prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review)-g<' |
+    grep -oE '<command-name>/[a-z0-9-]*-g</command-name>(\\n<command-args>[^<]*)?' |
+    grep -E "/($2)-g<" |
     tail -1 |
-    sed -E 's|<command-name>/([a-z0-9-]*)</command-name>\\n<command-args>(.*)|\1\t\2|' || printf '\t'
+    sed -E 's|<command-name>/([a-z0-9-]*)</command-name>(\\n<command-args>)?(.*)|\1\t\3|' || printf '\t'
 }
 
 # A session whose last pipeline command is a review step.

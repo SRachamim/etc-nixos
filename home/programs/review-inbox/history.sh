@@ -316,14 +316,21 @@ poll_now() {
   sleep 0.5
   curl -fsS -XPOST "localhost:$port" -d "transform-header($self header)" >/dev/null 2>&1 || true
   wait "$pid" || true
-  curl -fsS -XPOST "localhost:$port" -d "reload-sync($self rows)+transform-header($self header)" >/dev/null 2>&1 || true
+  refresh "$port"
 }
 
-# Posts a refresh to the running fzf every 30s; stops when fzf is gone.
+# Rebuild the rows in the background (ADO calls take seconds), then swap
+# them in from the cache, so the list never sits empty while they load.
+refresh() {
+  "$self" rows >/dev/null 2>&1 || true
+  curl -fsS -XPOST "localhost:$1" -d "reload-sync(cat $cache)+transform-header($self header)" >/dev/null 2>&1
+}
+
+# Refreshes the running fzf at once and then every 30s; stops when fzf is gone.
 ticker() {
-  local action="reload-sync($self rows)+transform-header($self header)"
+  refresh "$1" || return 0
   while sleep 30; do
-    curl -fsS -XPOST "localhost:$1" -d "$action" >/dev/null 2>&1 || break
+    refresh "$1" || break
   done
 }
 
@@ -334,16 +341,17 @@ tui() {
     --ansi --delimiter='\t' --with-nth=5 --no-sort --tiebreak=index \
     --layout=reverse --info=inline-right --prompt='PRs ❯ ' \
     --header="$(header)" --header-first \
-    --footer='enter focus · ^o PR · ^w work item · ^s Slack · ^p poll now · ^r refresh · esc quit' \
-    --preview="$self preview {1}" --preview-window='right,42%,wrap' \
+    --footer='enter focus · ^o PR · ^w work item · ^s Slack · ^p poll now · ^r refresh · ^/ preview · esc quit' \
+    --preview="$self preview {1}" --preview-window='down,45%,wrap' \
     --listen \
-    --bind "start:reload-sync($self rows)+execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
+    --bind "start:execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
+    --bind "ctrl-/:change-preview-window(right,42%,wrap|hidden|down,45%,wrap)" \
     --bind "enter:execute-silent($self focus {1} {2})+abort" \
     --bind "ctrl-o:execute-silent(open {2})" \
     --bind "ctrl-w:execute-silent($self _open {3})" \
     --bind "ctrl-s:execute-silent($self _open {4})" \
     --bind "ctrl-p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
-    --bind "ctrl-r:reload-sync($self rows)+transform-header($self header)" \
+    --bind "ctrl-r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind 'esc:abort' || true
 }
 
@@ -357,6 +365,7 @@ case ${1:-} in
   _wi) mkdir -p "${2:?}"; pr_workitems "${3:?}" "${4:?}" >"$2/$4.tsv" ;;
   _open) shift; read -ra urls <<<"$*"; open_urls "${urls[@]}" ;;
   _ticker) ticker "${2:?}" ;;
+  _refresh) refresh "${2:?}" || true ;;
   _poll) poll_now "${2:?}" ;;
   *) echo "usage: review-inbox history [rows|header|preview <prId>|focus <prId> <prUrl>]" >&2; exit 2 ;;
 esac

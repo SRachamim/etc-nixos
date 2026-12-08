@@ -152,6 +152,16 @@ rows() {
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def link($url; $text): "\u001b]8;;\($url)\u001b\\\($text)\u001b]8;;\u001b\\";
     def color($c): "\u001b[\($c)m\(.)\u001b[0m";
+    # Work item links that fit in $w columns: as many IDs as fit, then +N
+    # for the rest (all of them are in the preview), so a long list cannot
+    # push the next columns out of line.
+    def wicell($items; $w):
+      ($items | length) as $n
+      | def more($k): if $k < $n then " +\($n - $k)" else "" end;
+      ([range($n; 0; -1) | {k: ., text: (($items[0:.] | join(",")) + more(.))}
+        | select(.text | length <= $w)] | first // {k: 1, text: ($items[0] + more(1))}) as $fit
+      | ($items[0:$fit.k] | map(link("https://dev.azure.com/\($org)/_workitems/edit/\(.)"; .)) | join(","))
+        + more($fit.k) + (" " * ([$w - ($fit.text | length), 0] | max));
     (lines($prs) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[4]}}) | from_entries) as $tracked
     | (lines($events) | map(select((.[3] // "") != "mark")) | group_by(.[0])
        | map({key: .[0][0], value: length}) | from_entries) as $rounds
@@ -213,8 +223,7 @@ rows() {
         link($url; $id | pad(6)),
         (.title | pad(48)),
         (.targetRefName | sub("^refs/heads/"; "") | pad(18)),
-        (if ($items | length) == 0 then ("–" | pad(14))
-         else ($items | map(link("https://dev.azure.com/\($org)/_workitems/edit/\(.)"; .)) | join(",")) + (" " * ([14 - ($items | join(",") | length), 0] | max)) end),
+        (if ($items | length) == 0 then ("–" | pad(14)) else wicell($items; 14) end),
         ((.createdBy.displayName | split(" ") | if length > 1 then "\(.[0]) \(.[-1][0:1])." else .[0] end) | pad(16)),
         (($rounds[$id] // 0) | if . == 0 then "–" else tostring end | pad(6)),
         $status,

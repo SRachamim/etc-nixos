@@ -203,44 +203,40 @@ rows() {
        elif $tracked[$id] then "closed" else "–" end) as $agent
     # Handled by someone in skipReviewedBy (and not by the user): by <name>,
     # filtered out below with merged and abandoned.
-    # Lifecycle: queued (or adopted: a conversation found already reviewing
-    # it) → starting → reviewing → to triage ⇄ triaging →
-    # drafting → drafted → submitting → approved / approved w/ sugg / commented /
-    # waiting author / rejected → merged / abandoned. Off the path: needs
-    # input (permission prompt), paused (window closed before submitting),
-    # failed (claude exited with an error). A fixes round runs
-    # re-reviewing → to retriage ⇄ retriaging → drafting → ...
+    # Status: the last pipeline stage reached, nothing finer (the AGENT
+    # column shows whether the conversation is working on the next one):
+    #   noted        queued, adopted or opened; nothing to do yet
+    #   reviewing    /prepare-review-g or /review-pr-g running
+    #   reviewed     review done: triage and/or draft (also while they run)
+    #   drafted      /draft-review-g done: submit it
+    #   <verdict>    submitted: approved, approved w/ sugg, commented,
+    #                waiting author, rejected
+    # A fixes round (/review-pr-fixes-g) shows re-reviewing / re-reviewed.
+    # Overriding them: needs input (permission prompt), failed (claude
+    # exited with an error).
     | ($phase[$id].cmd // "") as $cmd
-    # A fixes round (/review-pr-fixes-g): its triage is a retriage.
     | (($phase[$id].review // "") == "review-pr-fixes-g") as $fixes
     | ($agent | if test("working") then "working" elif test("waiting") then "waiting"
                 elif test("done") then "done" elif . == "open" then "open" else "none" end) as $state
     | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["approved w/ sugg", "32"]
        elif $vote == -5 then ["waiting author", "33"] elif $vote == -10 then ["rejected", "31"]
-       elif $cmd == "submit-review-g" then ["commented", "34"] else ["to review", "36"] end) as $verdict
+       else ["commented", "34"] end) as $verdict
+    | (if $fixes then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end) as $reviewing
+    | (if $fixes then ["re-reviewed", "35;1"] else ["reviewed", "36;1"] end) as $reviewed
     | (if ($by | length) > 0 and $vote == 0 and $cmd != "submit-review-g"
           and $state != "working" and $state != "waiting" then ["by \($by[0])", "90"]
        elif .status == "completed" then ["merged", "35"]
        elif .status == "abandoned" then ["abandoned", "90"]
        elif $failedIds[$id] then ["failed", "31;1"]
-       elif $queued[$id] then ["queued", "90"]
        elif $state == "waiting" then ["needs input", "33;1"]
-       elif $adopted[$id] and $cmd == "" then ["adopted", "36"]
-       elif $state == "working" then
-         (if $cmd == "triage-finding-g" then (if $fixes then ["retriaging", "33"] else ["triaging", "33"] end)
-          elif $cmd == "draft-review-g" then ["drafting", "33"]
-          elif $cmd == "submit-review-g" then ["submitting", "33"]
-          elif $cmd == "" then ["starting", "36"]
-          elif $cmd == "review-pr-fixes-g" then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end)
-       # Not working (idle, a resumed pane with no agent state yet, or no
-       # window): the last pipeline step and the vote decide. "starting" is
-       # only a fresh window whose conversation ran no review command yet.
-       elif $cmd == "submit-review-g" or $vote == 10 then $verdict
-       elif $cmd == "" then (if $state == "none" then $verdict else ["starting", "36"] end)
-       elif $state == "none" then ["paused", "90"]
-       elif $cmd == "draft-review-g" then ["drafted", "36;1"]
-       elif $fixes then ["to retriage", "35;1"]
-       else ["to triage", "36;1"] end) as [$label, $c]
+       elif $cmd == "submit-review-g" then (if $state == "working" then ["drafted", "32;1"] else $verdict end)
+       elif $cmd == "draft-review-g" then (if $state == "working" then $reviewed else ["drafted", "32;1"] end)
+       elif $cmd == "triage-finding-g" then $reviewed
+       elif $cmd != "" then (if $state == "working" then $reviewing else $reviewed end)
+       # No pipeline command in the conversation: a vote cast in ADO
+       # directly, else nothing yet.
+       elif $vote != 0 then $verdict
+       else ["noted", "90"] end) as [$label, $c]
     # Only PRs the user still has to take care of.
     | select($label | test("^(merged|abandoned|by )") | not)
     | ($label | pad(17) | color($c)) as $status

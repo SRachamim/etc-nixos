@@ -167,16 +167,14 @@ done; a later follow-up resumes the conversation.
   have to take care of (not merged, abandoned or handled by `skipReviewedBy`),
   oldest Slack ask first (ASKED: the request, or the latest re-review ask, which
   moves a PR down), with target branch, work items,
-  author, review rounds, status and agent state. STATUS follows the review:
-  `queued` (waiting for a free window), `adopted` (an existing conversation was
-  found), `starting` (a fresh window, before its first review command), `reviewing` /
-  `re-reviewing` (`/review-pr-fixes-g`), `to triage` (your turn:
-  `/triage-finding-g`) or `to retriage` (the same after a fixes re-review),
-  `triaging` / `retriaging`,
-  `drafting`, `drafted` (ready for `/submit-review-g`), `submitting`, then your
-  verdict (`approved`, `approved w/ sugg`, `commented`, `waiting author`, `rejected`);
-  off the path: `needs input` (permission prompt),
-  `paused` (window closed before submitting), `failed` (claude exited). The preview shows reviewers'
+  author, review rounds, status and agent state. STATUS is the last stage the review reached (AGENT shows whether
+  its conversation is working on the next): `noted` (queued or opened, nothing
+  to do yet), `reviewing`, `reviewed` (your turn: triage and/or draft),
+  `drafted` (your turn: `/submit-review-g`), then your verdict (`approved`,
+  `approved w/ sugg`, `commented`, `waiting author`, `rejected`). A fixes
+  round (`/review-pr-fixes-g`) shows `re-reviewing` and `re-reviewed`.
+  `needs input` (permission prompt) and `failed` (claude exited) override
+  them. The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. `enter` jumps to
   the pane running the PR's conversation (resuming a closed one), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,

@@ -283,8 +283,9 @@ Sessions survive a restart. tmux-continuum saves every 10 minutes and restores
 the last save when the tmux server starts, so the first `tmux` after a reboot
 brings back every session, window and pane. Afterwards use `tmux attach`: a bare
 `tmux` adds an empty session that every later save keeps. Panes that ran
-Claude Code reopen with `claude --continue`; two Claude panes in the same
-directory both resume that directory's latest conversation. If the workmux
+Claude Code reopen with their own conversation: each save also records which
+session every Claude pane runs (`claude-sessions.tsv` next to the saves), and
+the restore resumes it, falling back to `claude --continue`. If the workmux
 sidebar was on, a resurrect hook replaces the restored sidebar shells with a
 fresh sidebar. Don't also run
 `wm resurrect`: the windows are already open. `Ctrl+b Ctrl+s` saves on demand,

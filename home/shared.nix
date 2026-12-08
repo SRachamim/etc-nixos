@@ -23,6 +23,13 @@ let
   # Per-thread context: resolves the work item, pull request and pinned links
   # for the current worktree and opens them as one browser window, which
   # AeroSpace places in the workspace holding that thread's terminal.
+  # Resurrect restores each Claude pane's own conversation (see the script).
+  claudeRestore = pkgs.writeShellApplication {
+    name = "claude-restore";
+    runtimeInputs = with pkgs; [ coreutils gawk jq config.programs.tmux.package ];
+    text = builtins.readFile ./file/tmux/claude-restore.sh;
+  };
+
   ctxTool = pkgs.writeShellApplication {
     name = "ctx";
     runtimeInputs = with pkgs; [ azure-cli coreutils git gnugrep gnused ];
@@ -445,10 +452,14 @@ EOF
             set -g @resurrect-dir "$HOME/.local/share/tmux/resurrect"
             set -g @resurrect-strategy-nvim "session"
             set -g @resurrect-capture-pane-contents "on"
-            # Claude Code panes come back with their last conversation. No `~`:
-            # that matches anywhere, so `nvim ~/.claude/...` would restore as
-            # claude; without it the saved command must start with `claude`.
-            set -g @resurrect-processes '"claude->claude --continue"'
+            # Claude Code panes come back with their own conversation: each
+            # save records the session per pane, and claude-restore resumes it
+            # (`claude --continue` alone gives panes sharing a directory the
+            # same one). No `~`: that matches anywhere, so `nvim ~/.claude/...`
+            # would restore as claude; without it the saved command must start
+            # with `claude`.
+            set -g @resurrect-processes '"claude->${lib.getExe claudeRestore}"'
+            set -g @resurrect-hook-post-save-all "${lib.getExe claudeRestore} save"
           '';
         }
       ]);

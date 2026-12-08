@@ -28,6 +28,7 @@ polls=$state_dir/polls.tsv   # start TAB end TAB trigger TAB opened TAB followed
 lock=$state_dir/polling      # PID of the running poll
 queue=$state_dir/queue.tsv   # prId TAB prompt argument TAB source: waiting for a free window (last poll)
 addressed=$state_dir/addressed.tsv # prId TAB slack link TAB source TAB epoch TAB reviewer: handled by someone else
+ignored=$state_dir/ignored.tsv     # prId TAB epoch: PRs the user chose to ignore
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
 
@@ -38,6 +39,8 @@ Usage: review-inbox <command>
   poll [--dry-run]  Open or feed review conversations (--dry-run: list the actions)
   list              Show the PRs with a review conversation
   open <prId>       Focus the PR's window, resuming its conversation if it was closed
+  ignore <prId>     Stop handling the PR: close its window, hide it, skip its events
+  unignore <prId>   Handle the PR again from the next poll
   history           Browse the review history (TUI)
   stopped           Claude Code Stop hook: poll when a review ends and PRs wait
 USAGE
@@ -69,11 +72,13 @@ collect() {
 plan() {
   collect |
     sort -t$'\t' -k1,1n -k4,4r -k3,3r |
-    awk -F'\t' -v OFS='\t' -v prs="$prs" -v events="$events" '
+    awk -F'\t' -v OFS='\t' -v prs="$prs" -v events="$events" -v ignored="$ignored" '
       BEGIN {
+        while ((getline line < ignored) > 0) { split(line, f, "\t"); skip[f[1]] }
         while ((getline line < prs) > 0) { split(line, f, "\t"); sid[f[1]] = f[2] }
         while ((getline line < events) > 0) { split(line, f, "\t"); done[f[1] SUBSEP f[2]] }
       }
+      ($1 in skip) { next }
       ($1 in acted) {
         if ($4 == "fixes" && !(($1 SUBSEP $5) in done)) print "mark", $1, "-", $5, $6, "-"
         next
@@ -131,7 +136,7 @@ record_poll() {
 poll() {
   local dry_run=${1:-}
   mkdir -p "$state_dir"
-  touch "$prs" "$events" "$addressed"
+  touch "$prs" "$events" "$addressed" "$ignored"
 
   if [ "$dry_run" = --dry-run ]; then
     plan
@@ -282,6 +287,30 @@ stopped() {
   (sleep 10; REVIEW_INBOX_TRIGGER=review-done exec "$0" poll) </dev/null >>"$HOME/Library/Logs/review-inbox.log" 2>&1 &
 }
 
+# Ignore a PR (e.g. someone else already reviewed it): close its review
+# window, drop it from the queue and record it, so the history TUI hides
+# it and polls skip its requests and follow-ups. The conversation stays on
+# disk; `unignore` undoes it.
+ignore_pr() {
+  local id=$1 wid
+  mkdir -p "$state_dir"
+  touch "$ignored"
+  awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored" ||
+    printf '%s\t%s\n' "$id" "$(date +%s)" >>"$ignored"
+  if [ -f "$queue" ]; then
+    awk -F'\t' -v id="$id" '$1 != id' "$queue" >"$queue.tmp" && mv "$queue.tmp" "$queue"
+  fi
+  wid=$(window_id "$id" 2>/dev/null || true)
+  [ -z "$wid" ] || tmux kill-window -t "$wid"
+  log "ignored $id"
+}
+
+unignore_pr() {
+  [ -f "$ignored" ] || return 0
+  awk -F'\t' -v id="$1" '$1 != id' "$ignored" >"$ignored.tmp" && mv "$ignored.tmp" "$ignored"
+  log "unignored $1"
+}
+
 list() {
   [ -s "$prs" ] || return 0
   local id sid src epoch arg
@@ -294,6 +323,8 @@ case ${1:-} in
   poll) poll "${2:-}" ;;
   list) list ;;
   open) open_pr "${2:?usage: review-inbox open <prId>}" ;;
+  ignore) ignore_pr "${2:?usage: review-inbox ignore <prId>}" ;;
+  unignore) unignore_pr "${2:?usage: review-inbox unignore <prId>}" ;;
   history) shift; exec review-inbox-history "$@" ;;
   stopped) stopped ;;
   *) usage; exit 2 ;;

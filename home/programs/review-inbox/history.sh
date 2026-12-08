@@ -18,6 +18,7 @@ prs=$state_dir/prs.tsv
 events=$state_dir/events.tsv
 queue=$state_dir/queue.tsv
 addressed=$state_dir/addressed.tsv
+ignored=$state_dir/ignored.tsv
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
 self=$0
@@ -108,7 +109,10 @@ rows() {
 
   # Only PRs that reached the user through Slack (opened or waiting for a
   # window); ADO is just the detail source.
+  # Minus the PRs the user ignored (^x).
+  touch "$ignored"
   { awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs"; cut -f1 "$queue" "$addressed"; } | sort -u |
+    awk -F'\t' -v ignored="$ignored" 'BEGIN { while ((getline line < ignored) > 0) { split(line, f, "\t"); skip[f[1]] } } !($1 in skip)' |
     xargs -r -P8 -I{} "$self" _pr {} "$tmp/pr"
   # Parallel fetches each write their own file: PR JSON is larger than a
   # pipe's atomic write, so sharing stdout would interleave documents.
@@ -323,6 +327,12 @@ poll_now() {
   refresh "$port"
 }
 
+# ^x: ignore the PR and drop its row from the cache at once.
+ignore() {
+  "$REVIEW_INBOX_BIN" ignore "$1" 2>/dev/null || true
+  awk -F'\t' -v id="$1" '$1 != id' "$cache" >"$cache.tmp" && mv "$cache.tmp" "$cache"
+}
+
 # Rebuild the rows in the background (ADO calls take seconds), then swap
 # them in from the cache, so the list never sits empty while they load.
 refresh() {
@@ -345,7 +355,7 @@ tui() {
     --ansi --delimiter='\t' --with-nth=5 --no-sort --tiebreak=index \
     --layout=reverse --info=inline-right --prompt='PRs ❯ ' \
     --header="$(header)" --header-first \
-    --footer='enter focus · ^o PR · ^w work item · ^s Slack · ^p poll now · ^r refresh · ^/ preview · esc quit' \
+    --footer='enter focus · ^o PR · ^w work item · ^s Slack · ^p poll now · ^r refresh · ^x ignore · ^/ preview · esc quit' \
     --preview="$self preview {1}" --preview-window='down,45%,wrap' \
     --listen \
     --bind "start:execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
@@ -354,6 +364,7 @@ tui() {
     --bind "ctrl-o:execute-silent(open {2})" \
     --bind "ctrl-w:execute-silent($self _open {3})" \
     --bind "ctrl-s:execute-silent($self _open {4})" \
+    --bind "ctrl-x:execute-silent($self _ignore {1})+reload-sync(cat $cache)" \
     --bind "ctrl-p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "ctrl-r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind 'esc:abort' || true
@@ -370,6 +381,7 @@ case ${1:-} in
   _open) shift; read -ra urls <<<"$*"; open_urls "${urls[@]}" ;;
   _ticker) ticker "${2:?}" ;;
   _refresh) refresh "${2:?}" || true ;;
+  _ignore) ignore "${2:?}" ;;
   _poll) poll_now "${2:?}" ;;
   *) echo "usage: review-inbox history [rows|header|preview <prId>|focus <prId> <prUrl>]" >&2; exit 2 ;;
 esac

@@ -91,9 +91,10 @@ review_round() {
   fi
 }
 
-# Whether the user wrote anything in session <sid> after its last
-# /submit-review-g. That skill shows what it will post and waits for a
-# yes, so no answer means nothing was posted yet.
+# Whether session <sid>'s last /submit-review-g posted anything: an ADO
+# comment, vote or thread update, or the Slack reaction or reply. The
+# skill shows what it will post and waits for a yes (typed, or picked in
+# a question), so nothing posted means it still waits.
 submit_answered() {
   local file n
   file=$(transcript "$1")
@@ -101,9 +102,9 @@ submit_answered() {
   n=$(grep -n '<command-name>/submit-review-g' "$file" | grep '"type":"user"' | tail -1 | cut -d: -f1)
   [ -n "$n" ] || return 1
   tail -n +"$((n + 1))" "$file" | jq -e -s '
-    any(.[]; .type == "user" and (.message.content | type) == "string"
-        and (.isMeta | not) and (.isCompactSummary | not)
-        and (.message.content | test("^(<|Another Claude session)") | not))' >/dev/null
+    any(.[]; .type == "assistant" and any(.message.content[]?;
+      .type == "tool_use" and (.name | test(
+        "(create|update)_pull_request_thread|vote_pull_request|reply_to_comment|create_pr_comment|reply_to_pr_thread|update_pr_thread_status|post_review_findings|reactions_add|conversations_add_message|slack_send_message|slack_add_reaction"))))' >/dev/null
 }
 
 # A command typed without arguments has no <command-args> part.

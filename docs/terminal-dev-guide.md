@@ -132,7 +132,7 @@ link), such as one you started yourself, and adopts it instead of duplicating it
   someone in `skipReviewedBy` (Gilad Dayagi) already voted on or merged, unless
   you voted or commented on them first: once you're involved, the PR stays yours.
 - **Cleanup**: each poll closes the windows of PRs that need nothing more from
-  you: ignored (`^x`), merged, abandoned, or handled by someone in
+  you: ignored (`x`), merged, abandoned, or handled by someone in
   `skipReviewedBy` before you got involved. It closes every window of such a
   PR, including duplicates. Their conversations stay on disk; `review-inbox open <id>`
   resumes one.
@@ -178,16 +178,19 @@ done; a later follow-up resumes the conversation.
   them. A `▶` and a highlighted STATUS mark the PRs waiting for you
   (`reviewed`, `re-reviewed`, `drafted`, `needs input`, `failed`, with the
   agent not working), and the status line counts them (`▶ 2 need you`). The preview shows reviewers'
-  votes, author pushes, round times and the agent's last lines. `enter` jumps to
-  the pane running the PR's conversation (resuming a closed one), `^o`/`^w`/`^s` open the PR, work item and Slack link, `^p` polls now
+  votes, author pushes, round times and the agent's last lines. Keys are
+  vim-style: `j`/`k` move, `g`/`G` top and bottom, `^d`/`^u` half a page, `/`
+  searches (`enter` keeps the filter, `esc` drops it; `esc` again quits), `q`
+  quits. `enter` jumps to the pane running the PR's conversation (resuming a
+  closed one), `o`/`w`/`s` open the PR, work item and Slack link, `p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,
-  with `reviewing…` while their agent works), `^r` refreshes, `^x` ignores the PR
+  with `reviewing…` while their agent works), `r` refreshes, `x` ignores the PR
   (e.g. someone else already reviewed it: its window closes, it leaves the list,
   and later requests and follow-ups for it are skipped; the conversation is kept)
-  and `^/` moves the preview (bottom, right, hidden). It opens on the last rows at once and
+  and `v` moves the preview (bottom, right, hidden). It opens on the last rows at once and
   refreshes them in the background, then every 30s.
 - `review-inbox open <id>` jumps to a PR's window the same way.
-- `review-inbox ignore <id>` / `unignore <id>` does the same as `^x` / undoes it
+- `review-inbox ignore <id>` / `unignore <id>` does the same as `x` / undoes it
   (`~/.local/state/review-inbox/ignored.tsv`).
 - `review-inbox list` shows the PRs with a conversation and their session IDs
   (`~/.local/state/review-inbox/prs.tsv`; handled events in `events.tsv`).

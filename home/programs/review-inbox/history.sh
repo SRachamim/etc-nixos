@@ -364,26 +364,33 @@ ticker() {
   done
 }
 
+# Vim-style and modal: it opens in normal mode with the search line
+# hidden, where single keys act (j/k move, o opens the PR...); `/` shows
+# the search line and frees those keys for typing until enter (keep the
+# filter) or esc (drop it).
 tui() {
+  local keys=j,k,g,G,d,u,q,o,w,s,p,r,x,v,/
   mkdir -p "$state_dir"
   touch "$cache"
   fzf <"$cache" \
     --ansi --delimiter='\t' --with-nth=5 --no-sort --tiebreak=index \
-    --layout=reverse --info=inline-right --prompt='PRs ❯ ' \
+    --layout=reverse --info=inline-right --prompt='/ ' --no-input \
     --header="$(header)" --header-first \
-    --footer='enter focus · ^o PR · ^w work item · ^s Slack · ^p poll now · ^r refresh · ^x ignore · ^/ preview · esc quit' \
+    --footer='j/k move · g/G top/bottom · ^d/^u half page · / search · enter focus · o PR · w work item · s Slack · p poll · r refresh · x ignore · v preview · q quit' \
     --preview="$self preview {1}" --preview-window='down,45%,wrap' \
     --listen \
     --bind "start:execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
-    --bind "ctrl-/:change-preview-window(right,42%,wrap|hidden|down,45%,wrap)" \
-    --bind "enter:execute-silent($self focus {1} {2})+abort" \
-    --bind "ctrl-o:execute-silent(open {2})" \
-    --bind "ctrl-w:execute-silent($self _open {3})" \
-    --bind "ctrl-s:execute-silent($self _open {4})" \
-    --bind "ctrl-x:execute-silent($self _ignore {1})+reload-sync(cat $cache)" \
-    --bind "ctrl-p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
-    --bind "ctrl-r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
-    --bind 'esc:abort' || true
+    --bind 'j:down,k:up,g:first,G:last,d:half-page-down,u:half-page-up,ctrl-d:half-page-down,ctrl-u:half-page-up,q:abort' \
+    --bind "/:show-input+unbind($keys)" \
+    --bind "enter:transform:[ \"\$FZF_INPUT_STATE\" = hidden ] && echo \"execute-silent($self focus {1} {2})+abort\" || echo 'hide-input+rebind($keys)'" \
+    --bind "esc:transform:if [ \"\$FZF_INPUT_STATE\" != hidden ]; then echo 'clear-query+hide-input+rebind($keys)'; elif [ -n \"\$FZF_QUERY\" ]; then echo clear-query; else echo abort; fi" \
+    --bind "v:change-preview-window(right,42%,wrap|hidden|down,45%,wrap)" \
+    --bind "o:execute-silent(open {2})" \
+    --bind "w:execute-silent($self _open {3})" \
+    --bind "s:execute-silent($self _open {4})" \
+    --bind "x:execute-silent($self _ignore {1})+reload-sync(cat $cache)" \
+    --bind "p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
+    --bind "r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" || true
 }
 
 case ${1:-} in

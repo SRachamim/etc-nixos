@@ -111,7 +111,7 @@ rows() {
 
   # Only PRs that reached the user through Slack (opened or waiting for a
   # window); ADO is just the detail source.
-  # Minus the PRs the user ignored (^x).
+  # Minus the PRs the user ignored (x).
   touch "$ignored"
   { awk -F'\t' '$3 ~ /^slack/ { print $1 }' "$prs"; cut -f1 "$queue" "$addressed"; } | sort -u |
     awk -F'\t' -v ignored="$ignored" 'BEGIN { while ((getline line < ignored) > 0) { split(line, f, "\t"); skip[f[1]] } } !($1 in skip)' |
@@ -343,7 +343,7 @@ poll_now() {
   refresh "$port"
 }
 
-# ^x: ignore the PR and drop its row from the cache at once.
+# x: ignore the PR and drop its row from the cache at once.
 ignore() {
   "$REVIEW_INBOX_BIN" ignore "$1" 2>/dev/null || true
   awk -F'\t' -v id="$1" '$1 != id' "$cache" >"$cache.tmp" && mv "$cache.tmp" "$cache"

@@ -171,12 +171,14 @@ done; a later follow-up resumes the conversation.
   author, review rounds, status and agent state. STATUS is the last stage the review reached (AGENT shows whether
   its conversation is working on the next): `noted` (queued or opened, nothing
   to do yet), `reviewing`, `reviewed` (your turn: triage and/or draft),
-  `drafting…`, `drafted` (your turn: `/submit-review-g`), `submitting…`, then your verdict (`approved`,
+  `drafting…`, `drafted` (your turn: `/submit-review-g`), `submitting…`,
+  `confirm submit` (your turn: the submit waits for your yes), then your verdict (`approved`,
   `approved w/ sugg`, `commented`, `waiting author`, `rejected`). A fixes
-  round (`/review-pr-fixes-g`) shows `re-reviewing` and `re-reviewed`.
+  round (any review step after the first: `/prepare-review-g` runs
+  `/review-pr-fixes-g` then) shows `re-reviewing` and `re-reviewed`.
   `needs input` (permission prompt) and `failed` (claude exited) override
   them. A `▶` and a highlighted STATUS mark the PRs waiting for you
-  (`reviewed`, `re-reviewed`, `drafted`, `needs input`, `failed`, with the
+  (`reviewed`, `re-reviewed`, `drafted`, `confirm submit`, `needs input`, `failed`, with the
   agent not working), and the status line counts them (`▶ 2 need you`). The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. Keys are
   vim-style: `j`/`k` move, `g`/`G` top and bottom, `^d`/`^u` half a page, `/`

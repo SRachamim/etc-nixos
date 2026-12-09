@@ -120,11 +120,14 @@ rows() {
   # pipe's atomic write, so sharing stdout would interleave documents.
   find "$tmp/pr" -name '*.json' -size +0 -exec cat {} + | jq -s . >"$tmp/all.json"
 
-  # <prId> TAB <last pipeline command> TAB <its arguments> TAB <last
-  # review step>, from the transcript.
+  # <prId> TAB <last pipeline command> TAB <its arguments> TAB <first or
+  # fixes: which review round> TAB <yes/no: the last submit confirmed>,
+  # from the transcript.
   awk -F'\t' '$3 ~ /^slack/ { print $1, $2 }' "$prs" |
     while read -r id sid; do
-      printf '%s\t%s\t%s\n' "$id" "$(last_command "$sid")" "$(last_review_command "$sid" | cut -f1)"
+      submitted=yes
+      submit_answered "$sid" || submitted=no
+      printf '%s\t%s\t%s\t%s\n' "$id" "$(last_command "$sid")" "$(review_round "$sid")" "$submitted"
     done >"$tmp/phases.tsv"
 
   # Windows whose claude exited with an error (kept open by review-inbox).
@@ -190,7 +193,7 @@ rows() {
     | (lines($events) | map(select(.[3] == "adopt") | {key: .[0], value: true}) | from_entries) as $adopted
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
     | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
-    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // ""), review: (.[3] // "")}}) | from_entries) as $phase
+    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // ""), review: (.[3] // ""), submitted: (.[4] // "yes")}}) | from_entries) as $phase
     | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
     | (.pullRequestId | tostring) as $id
@@ -213,13 +216,14 @@ rows() {
     #   drafting…    /draft-review-g running
     #   drafted      /draft-review-g done: submit it
     #   submitting…  /submit-review-g running
+    #   confirm submit  /submit-review-g waits for your yes
     #   <verdict>    submitted: approved, approved w/ sugg, commented,
     #                waiting author, rejected
     # A fixes round (/review-pr-fixes-g) shows re-reviewing / re-reviewed.
     # Overriding them: needs input (permission prompt), failed (claude
     # exited with an error).
     | ($phase[$id].cmd // "") as $cmd
-    | (($phase[$id].review // "") == "review-pr-fixes-g") as $fixes
+    | (($phase[$id].review // "") == "fixes") as $fixes
     | ($agent | if test("working") then "working" elif test("waiting") then "waiting"
                 elif test("done") then "done" elif . == "open" then "open" else "none" end) as $state
     | (if $vote == 10 then ["approved", "32"] elif $vote == 5 then ["approved w/ sugg", "32"]
@@ -233,7 +237,9 @@ rows() {
        elif .status == "abandoned" then ["abandoned", "90"]
        elif $failedIds[$id] then ["failed", "31;1"]
        elif $state == "waiting" then ["needs input", "33;1"]
-       elif $cmd == "submit-review-g" then (if $state == "working" then ["submitting…", "33"] else $verdict end)
+       elif $cmd == "submit-review-g" then (if $state == "working" then ["submitting…", "33"]
+             elif $phase[$id].submitted == "no" and $vote == 0 then ["confirm submit", "32;1"]
+             else $verdict end)
        elif $cmd == "draft-review-g" then (if $state == "working" then ["drafting…", "33"] else ["drafted", "32;1"] end)
        elif $cmd == "triage-finding-g" then $reviewed
        elif $cmd != "" then (if $state == "working" then $reviewing else $reviewed end)
@@ -245,7 +251,7 @@ rows() {
     | select($label | test("^(merged|abandoned|by )") | not)
     # Your turn: the review waits for you to triage, draft, submit, answer
     # a prompt or look at a failure, and no agent is working on it.
-    | ($state != "working" and ($label | IN("reviewed", "re-reviewed", "drafted", "needs input", "failed"))) as $yours
+    | ($state != "working" and ($label | IN("reviewed", "re-reviewed", "drafted", "confirm submit", "needs input", "failed"))) as $yours
     | ($label | pad(17) | color(if $yours then "7;\($c)" else $c end)) as $status
     | [ ($when | floor), $id, $url,
         ($items | map("https://dev.azure.com/\($org)/_workitems/edit/\(.)") | join(" ") | if . == "" then "-" else . end),

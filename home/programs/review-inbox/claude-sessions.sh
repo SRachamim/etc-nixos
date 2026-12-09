@@ -74,10 +74,36 @@ last_command() {
   last_matching "$1" 'prepare-review|review-pr|review-pr-fixes|triage-finding|draft-review|submit-review'
 }
 
-# Session <sid>'s last review step (first review or fixes re-review),
-# same format: tells a fixes round from the first one.
-last_review_command() {
-  last_matching "$1" 'prepare-review|review-pr|review-pr-fixes'
+# "fixes" when session <sid>'s latest review step re-reviews the author's
+# fixes, else "first". review-inbox sends /prepare-review-g for every
+# round, and it runs review-pr-fixes-g when the conversation already
+# reviewed the PR, so a second review step counts as a fixes round too.
+review_round() {
+  local file steps
+  file=$(transcript "$1")
+  [ -n "$file" ] || { echo first; return; }
+  steps=$(grep '"type":"user"' "$file" |
+    grep -oE '<command-name>/(prepare-review|review-pr|review-pr-fixes)-g</command-name>' || true)
+  if [ "$(grep -c . <<<"$steps")" -gt 1 ] || [[ $(tail -1 <<<"$steps") == *review-pr-fixes-g* ]]; then
+    echo fixes
+  else
+    echo first
+  fi
+}
+
+# Whether the user wrote anything in session <sid> after its last
+# /submit-review-g. That skill shows what it will post and waits for a
+# yes, so no answer means nothing was posted yet.
+submit_answered() {
+  local file n
+  file=$(transcript "$1")
+  [ -n "$file" ] || return 1
+  n=$(grep -n '<command-name>/submit-review-g' "$file" | grep '"type":"user"' | tail -1 | cut -d: -f1)
+  [ -n "$n" ] || return 1
+  tail -n +"$((n + 1))" "$file" | jq -e -s '
+    any(.[]; .type == "user" and (.message.content | type) == "string"
+        and (.isMeta | not) and (.isCompactSummary | not)
+        and (.message.content | test("^(<|Another Claude session)") | not))' >/dev/null
 }
 
 # A command typed without arguments has no <command-args> part.

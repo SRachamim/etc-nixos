@@ -190,7 +190,8 @@ done; a later follow-up resumes the conversation.
   (e.g. someone else already reviewed it: its window closes, it leaves the list,
   and later requests and follow-ups for it are skipped; the conversation is kept)
   and `v` moves the preview (bottom, right, hidden). It opens on the last rows at once and
-  refreshes them in the background, then every 30s.
+  refreshes them in the background (about 6s; the status line says
+  `refreshing…`, else `rows from HH:MM`), then every 30s.
 - `review-inbox open <id>` jumps to a PR's window the same way.
 - `review-inbox ignore <id>` / `unignore <id>` does the same as `x` / undoes it
   (`~/.local/state/review-inbox/ignored.tsv`).

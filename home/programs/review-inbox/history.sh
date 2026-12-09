@@ -21,6 +21,7 @@ addressed=$state_dir/addressed.tsv
 ignored=$state_dir/ignored.tsv
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
+refreshing=$state_dir/history.refreshing # PID of the refresh rebuilding the cache
 self=$0
 org=$REVIEW_INBOX_ADO_ORG
 project=$REVIEW_INBOX_ADO_PROJECT
@@ -76,6 +77,12 @@ header() {
   fi
 
   printf ' · %s/%s reviewing' "$(reviewing_count "$prs")" "$REVIEW_INBOX_MAX_OPEN"
+  # The rows are the cache until a refresh replaces them: say how old.
+  if [ -s "$refreshing" ] && kill -0 "$(cat "$refreshing")" 2>/dev/null; then
+    printf ' · \033[33mrefreshing…\033[0m'
+  elif [ -s "$cache" ]; then
+    printf ' · rows from %s' "$(date -d "@$(stat -c %Y "$cache")" +%H:%M)"
+  fi
   yours=$(grep -c '▶' "$cache" 2>/dev/null) || yours=0
   if [ "$yours" -gt 0 ]; then printf ' · \033[33;1m▶ %s need you\033[0m\n' "$yours"; else printf '\n'; fi
   printf '\033[2m   %-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
@@ -358,7 +365,10 @@ ignore() {
 # Rebuild the rows in the background (ADO calls take seconds), then swap
 # them in from the cache, so the list never sits empty while they load.
 refresh() {
+  echo $$ >"$refreshing"
+  curl -fsS -XPOST "localhost:$1" -d "transform-header($self header)" >/dev/null 2>&1 || true
   "$self" rows >/dev/null 2>&1 || true
+  rm -f "$refreshing"
   curl -fsS -XPOST "localhost:$1" -d "reload-sync(cat $cache)+transform-header($self header)" >/dev/null 2>&1
 }
 
@@ -377,7 +387,7 @@ ticker() {
 tui() {
   local keys=j,k,g,G,d,u,q,o,w,s,p,r,x,v,/
   mkdir -p "$state_dir"
-  touch "$cache"
+  [ -e "$cache" ] || : >"$cache"
   fzf <"$cache" \
     --ansi --delimiter='\t' --with-nth=5 --no-sort --tiebreak=index \
     --layout=reverse --info=inline-right --prompt='/ ' --no-input \

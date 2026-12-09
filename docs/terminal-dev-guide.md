@@ -146,8 +146,11 @@ link), such as one you started yourself, and adopts it instead of duplicating it
 
 Slack-sourced prompts carry the message link, so the review reads the thread and
 reacts `:eyes:`. Slack search needs the `search:read` scope on
-`SLACK_MCP_XOXP_TOKEN` for DMs and mentions; the channel scan and thread replies
-read history and work without it. At most `maxOpen` (3) conversations review at
+`SLACK_MCP_XOXP_TOKEN` for DMs and mentions. Without it, review-inbox reads
+your DM with each author of an active PR (created in the last `maxAgeDays`, or
+naming you as reviewer) instead; that misses group DMs, mentions and requests
+from someone other than the author. The channel scan and thread replies read
+history and work without it. At most `maxOpen` (3) conversations review at
 a time: one running a review step (`/prepare-review-g`, `/review-pr-g`,
 `/review-pr-fixes-g`), not one waiting for your triage. When a review finishes
 and PRs are queued, a Claude Code Stop hook (`review-inbox stopped`) polls at

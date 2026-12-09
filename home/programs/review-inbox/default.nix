@@ -42,7 +42,7 @@ let
   label = "org.nix-community.home.review-inbox";
 
   sources = {
-    slack = source "slack" (with pkgs; [ coreutils curl gawk jq ]) {
+    slack = source "slack" (with pkgs; [ coreutils curl findutils gawk jq ]) {
       REVIEW_INBOX_SKIP_REVIEWED_BY = lib.concatStringsSep "\n" cfg.skipReviewedBy;
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;

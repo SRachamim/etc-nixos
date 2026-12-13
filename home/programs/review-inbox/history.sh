@@ -22,6 +22,7 @@ ignored=$state_dir/ignored.tsv
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
 refreshing=$state_dir/history.refreshing # PID of the refresh rebuilding the cache
+adding=$state_dir/history.adding # what `a` (add a Slack link) is doing, or how it ended
 self=$0
 org=$REVIEW_INBOX_ADO_ORG
 project=$REVIEW_INBOX_ADO_PROJECT
@@ -82,6 +83,10 @@ header() {
     printf ' · \033[33mrefreshing…\033[0m'
   elif [ -s "$cache" ]; then
     printf ' · rows from %s' "$(date -d "@$(stat -c %Y "$cache")" +%H:%M)"
+  fi
+  # A running add, or how the last one ended (shown for a minute).
+  if [ -s "$adding" ] && [ -z "$(find "$adding" -mmin +1)" ]; then
+    printf ' · %s' "$(cat "$adding")"
   fi
   yours=$(grep -c '▶' "$cache" 2>/dev/null) || yours=0
   if [ "$yours" -gt 0 ]; then printf ' · \033[33;1m▶ %s need you\033[0m\n' "$yours"; else printf '\n'; fi
@@ -373,17 +378,20 @@ poll_now() {
   refresh "$port"
 }
 
-# a: ask for a Slack message link and review the PRs it links to now
-# (review-inbox add), then refresh.
+# a: the search line turns into a "Slack link:" prompt; enter runs
+# review-inbox add on it in the background, saying so in the status line,
+# then refreshes so the new window's row appears.
 add_link() {
-  local link
-  printf 'Slack message link: '
-  read -r link
+  local link=$1 port=$2 err
   [ -n "$link" ] || return 0
-  if ! "$REVIEW_INBOX_BIN" add "$link"; then
-    printf 'Press Enter to go back. '
-    read -r _
+  printf '\033[33madding %s…\033[0m' "$link" >"$adding"
+  curl -fsS -XPOST "localhost:$port" -d "transform-header($self header)" >/dev/null 2>&1 || true
+  if err=$("$REVIEW_INBOX_BIN" add "$link" 2>&1 >/dev/null); then
+    printf '\033[32madded %s\033[0m' "$(grep -o 'added [0-9]*' <<<"$err" | cut -d' ' -f2 | paste -sd, -)" >"$adding"
+  else
+    printf '\033[31madd failed: %s\033[0m' "$(grep 'review-inbox: ' <<<"$err" | tail -1 | sed 's/.*review-inbox: //')" >"$adding"
   fi
+  refresh "$port"
 }
 
 # x: ignore the PR and drop its row from the cache at once.
@@ -416,6 +424,8 @@ ticker() {
 # filter) or esc (drop it).
 tui() {
   local keys=j,k,g,G,d,u,q,o,w,s,a,p,r,x,v,/
+  local add_prompt='Slack link: '
+  local search_mode="clear-query+change-prompt(/ )+enable-search+hide-input+rebind($keys)"
   mkdir -p "$state_dir"
   [ -e "$cache" ] || : >"$cache"
   fzf <"$cache" \
@@ -428,14 +438,14 @@ tui() {
     --bind "start:execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind 'j:down,k:up,g:first,G:last,d:half-page-down,u:half-page-up,ctrl-d:half-page-down,ctrl-u:half-page-up,q:abort' \
     --bind "/:show-input+unbind($keys)" \
-    --bind "enter:transform:[ \"\$FZF_INPUT_STATE\" = hidden ] && echo \"execute-silent($self focus {1} {2})+abort\" || echo 'hide-input+rebind($keys)'" \
-    --bind "esc:transform:if [ \"\$FZF_INPUT_STATE\" != hidden ]; then echo 'clear-query+hide-input+rebind($keys)'; elif [ -n \"\$FZF_QUERY\" ]; then echo clear-query; else echo abort; fi" \
+    --bind "a:change-prompt($add_prompt)+disable-search+clear-query+show-input+unbind($keys)" \
+    --bind "enter:transform:if [ \"\$FZF_PROMPT\" = '$add_prompt' ]; then echo \"execute-silent($self _add {q} \$FZF_PORT >/dev/null 2>&1 &)+$search_mode\"; elif [ \"\$FZF_INPUT_STATE\" = hidden ]; then echo \"execute-silent($self focus {1} {2})+abort\"; else echo 'hide-input+rebind($keys)'; fi" \
+    --bind "esc:transform:if [ \"\$FZF_PROMPT\" = '$add_prompt' ]; then echo '$search_mode'; elif [ \"\$FZF_INPUT_STATE\" != hidden ]; then echo 'clear-query+hide-input+rebind($keys)'; elif [ -n \"\$FZF_QUERY\" ]; then echo clear-query; else echo abort; fi" \
     --bind "v:change-preview-window(right,42%,wrap|hidden|down,45%,wrap)" \
     --bind "o:execute-silent(open {2})" \
     --bind "w:execute-silent($self _open {3})" \
     --bind "s:execute-silent($self _open {4})" \
     --bind "x:execute-silent($self _ignore {1})+reload-sync(cat $cache)" \
-    --bind "a:execute($self _add)+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" || true
 }
@@ -453,6 +463,6 @@ case ${1:-} in
   _refresh) refresh "${2:?}" || true ;;
   _ignore) ignore "${2:?}" ;;
   _poll) poll_now "${2:?}" ;;
-  _add) add_link ;;
+  _add) add_link "${2:-}" "${3:?}" ;;
   *) echo "usage: review-inbox history [rows|header|preview <prId>|focus <prId> <prUrl>]" >&2; exit 2 ;;
 esac

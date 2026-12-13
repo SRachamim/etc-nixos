@@ -194,8 +194,10 @@ done; a later follow-up resumes the conversation.
   quits. `enter` jumps to the pane running the PR's conversation (resuming a
   closed one), `o`/`w`/`s` open the PR, work item and Slack link, `p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,
-  with `reviewing…` while their agent works), `a` asks for a Slack message link
-  and reviews the PRs it links to now (see `review-inbox add`), `r` refreshes, `x` ignores the PR
+  with `reviewing…` while their agent works), `a` turns the search line into a
+  `Slack link:` prompt (`enter` adds it in the background, `esc` cancels; the
+  status line shows `adding…`, then `added <id>` or why it failed) and reviews
+  the PRs it links to now (see `review-inbox add`), `r` refreshes, `x` ignores the PR
   (e.g. someone else already reviewed it: its window closes, it leaves the list,
   and later requests and follow-ups for it are skipped; the conversation is kept)
   and `v` moves the preview (bottom, right, hidden). It opens on the last rows at once and

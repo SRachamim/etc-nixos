@@ -26,31 +26,30 @@ ado_me() {
   cat "$file"
 }
 
-# Whether the user wrote a comment on PR <prId> in repository <repoId>
-# (vote notices and other system comments don't count). An unreadable
-# thread list counts as yes, so a network error never drops a PR.
-commented() {
-  local threads
-  threads=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/repositories/$1/pullRequests/$2/threads?api-version=7.1") || return 0
-  jq -e --arg me "$(ado_me)" 'any(.value[]?.comments[]?; .author.id == $me and .commentType != "system")' \
-    <<<"$threads" >/dev/null
-}
-
 # For a PR (JSON on stdin): the first REVIEW_INBOX_SKIP_REVIEWED_BY name
-# that voted on or merged it while the user isn't involved, i.e. neither
-# voted nor commented; prints nothing otherwise. Such a PR is someone
-# else's to finish: not reviewed, not listed, its window closed. Once the
-# user is involved, it stays theirs.
+# that started reviewing it -- voted, merged it, or wrote a comment --
+# while the user isn't involved, i.e. neither voted nor commented (a
+# comment the user's review agent posted counts); prints nothing
+# otherwise. Such a PR is someone else's to finish: not reviewed, not
+# listed, its window closed. Once the user is involved, it stays theirs.
+# An unreadable thread list counts as involved, so a network error never
+# drops a PR.
 handled_by_other() {
-  local pr name
+  local pr vote threads
   pr=$(cat)
-  name=$(jq -r --arg me "$(ado_me)" --arg skip "${REVIEW_INBOX_SKIP_REVIEWED_BY:-}" '
+  [ -n "${REVIEW_INBOX_SKIP_REVIEWED_BY:-}" ] || return 0
+  vote=$(jq -r --arg me "$(ado_me)" '[.reviewers[]? | select(.id == $me) | .vote] | first // 0' <<<"$pr")
+  [ "$vote" = 0 ] || return 0
+  threads=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/repositories/$(jq -r .repository.id <<<"$pr")/pullRequests/$(jq -r .pullRequestId <<<"$pr")/threads?api-version=7.1") || return 0
+  jq -r --arg me "$(ado_me)" --arg skip "$REVIEW_INBOX_SKIP_REVIEWED_BY" --argjson threads "$threads" '
     ($skip | split("\n") | map(select(length > 0))) as $names
-    | ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
-    | ([.reviewers[]? | select(.vote != 0 and (.displayName as $n | $names | index($n))) | .displayName]
-       + (if .status == "completed" and (.closedBy.displayName as $n | $names | index($n))
-          then [.closedBy.displayName] else [] end)) as $by
-    | if $vote == 0 and ($by | length) > 0 then $by[0] else empty end' <<<"$pr")
-  [ -n "$name" ] || return 0
-  commented "$(jq -r .repository.id <<<"$pr")" "$(jq -r .pullRequestId <<<"$pr")" || printf '%s\n' "$name"
+    | [$threads.value[]?.comments[]? | select(.commentType != "system")] as $comments
+    | if any($comments[]; .author.id == $me) then empty
+      else
+        [.reviewers[]? | select(.vote != 0 and (.displayName as $n | $names | index($n))) | .displayName]
+        + (if .status == "completed" and (.closedBy.displayName as $n | $names | index($n))
+           then [.closedBy.displayName] else [] end)
+        + [$comments[] | .author.displayName | select(. as $n | $names | index($n))]
+        | first // empty
+      end' <<<"$pr"
 }

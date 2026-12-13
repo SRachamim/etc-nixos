@@ -34,7 +34,7 @@ me_ado=$(ado_me)
 # in the user's DMs with PR authors; see the header.
 dm_messages() {
   local users=${REVIEW_INBOX_STATE_DIR:-$HOME/.local/state/review-inbox}/slack-users.tsv
-  local authors ims cursor page name channel
+  local authors ims cursor page channel
   # Slack users (id, handle, real name), refreshed daily: authors are
   # matched by e-mail local part to handle, else by name.
   if [ ! -s "$users" ] || [ -n "$(find "$users" -mmin +1440)" ]; then

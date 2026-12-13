@@ -130,7 +130,7 @@ in
     skipReviewedBy = mkOption {
       type = types.listOf types.str;
       default = [ "Gilad Dayagi" ];
-      description = "ADO display names whose vote or merge makes a PR theirs to finish, unless you already voted or commented on it: it isn't reviewed or listed in the history TUI, and its review window is closed (the conversation is kept).";
+      description = "ADO display names whose vote, comment or merge makes a PR theirs to finish, unless you already voted or commented on it: it isn't reviewed or listed in the history TUI, and its review window is closed (the conversation is kept).";
     };
 
     maxAgeDays = mkOption {

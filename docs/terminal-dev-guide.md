@@ -129,8 +129,8 @@ link), such as one you started yourself, and adopts it instead of duplicating it
   #full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
   and no other member approved for the team yet. PRs that didn't reach you
   through Slack (plain ADO reviewer assignments) are ignored, and so are PRs
-  someone in `skipReviewedBy` (Gilad Dayagi) already voted on or merged, unless
-  you voted or commented on them first: once you're involved, the PR stays yours.
+  someone in `skipReviewedBy` (Gilad Dayagi) already started reviewing (voted on,
+  commented on or merged), unless you voted or commented on them first: once you're involved, the PR stays yours.
 - **Cleanup**: each poll closes the windows of PRs that need nothing more from
   you: ignored (`x`), merged, abandoned, or handled by someone in
   `skipReviewedBy` before you got involved. It closes every window of such a

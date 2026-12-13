@@ -378,11 +378,23 @@ poll_now() {
   refresh "$port"
 }
 
+# Normal mode's single-key actions, and the prompt `a` shows.
+keys=j,k,g,G,d,u,q,o,w,s,a,p,r,x,v,/
+add_prompt='Slack link: '
+
+# Back to normal mode with an empty query. Sent through --listen, not
+# returned by a transform: fzf 0.74 keeps the query when a transform's
+# actions clear it and hide the input.
+normal_mode() {
+  curl -fsS -XPOST "localhost:$1" -d "clear-query+change-prompt(/ )+enable-search+hide-input+rebind($keys)" >/dev/null 2>&1 || true
+}
+
 # a: the search line turns into a "Slack link:" prompt; enter runs
 # review-inbox add on it in the background, saying so in the status line,
 # then refreshes so the new window's row appears.
 add_link() {
   local link=$1 port=$2 err
+  normal_mode "$port"
   [ -n "$link" ] || return 0
   printf '\033[33madding %s…\033[0m' "$link" >"$adding"
   curl -fsS -XPOST "localhost:$port" -d "transform-header($self header)" >/dev/null 2>&1 || true
@@ -423,9 +435,6 @@ ticker() {
 # the search line and frees those keys for typing until enter (keep the
 # filter) or esc (drop it).
 tui() {
-  local keys=j,k,g,G,d,u,q,o,w,s,a,p,r,x,v,/
-  local add_prompt='Slack link: '
-  local search_mode="clear-query+change-prompt(/ )+enable-search+hide-input+rebind($keys)"
   mkdir -p "$state_dir"
   [ -e "$cache" ] || : >"$cache"
   fzf <"$cache" \
@@ -439,8 +448,8 @@ tui() {
     --bind 'j:down,k:up,g:first,G:last,d:half-page-down,u:half-page-up,ctrl-d:half-page-down,ctrl-u:half-page-up,q:abort' \
     --bind "/:show-input+unbind($keys)" \
     --bind "a:change-prompt($add_prompt)+disable-search+clear-query+show-input+unbind($keys)" \
-    --bind "enter:transform:if [ \"\$FZF_PROMPT\" = '$add_prompt' ]; then echo \"execute-silent($self _add {q} \$FZF_PORT >/dev/null 2>&1 &)+$search_mode\"; elif [ \"\$FZF_INPUT_STATE\" = hidden ]; then echo \"execute-silent($self focus {1} {2})+abort\"; else echo 'hide-input+rebind($keys)'; fi" \
-    --bind "esc:transform:if [ \"\$FZF_PROMPT\" = '$add_prompt' ]; then echo '$search_mode'; elif [ \"\$FZF_INPUT_STATE\" != hidden ]; then echo 'clear-query+hide-input+rebind($keys)'; elif [ -n \"\$FZF_QUERY\" ]; then echo clear-query; else echo abort; fi" \
+    --bind "enter:transform:if [ \"\$FZF_PROMPT\" = '$add_prompt' ]; then echo \"execute-silent($self _add {q} \$FZF_PORT >/dev/null 2>&1 &)\"; elif [ \"\$FZF_INPUT_STATE\" = hidden ]; then echo \"execute-silent($self focus {1} {2})+abort\"; else echo 'hide-input+rebind($keys)'; fi" \
+    --bind "esc:transform:if [ \"\$FZF_INPUT_STATE\" != hidden ]; then echo \"execute-silent($self _normal \$FZF_PORT >/dev/null 2>&1 &)\"; elif [ -n \"\$FZF_QUERY\" ]; then echo clear-query; else echo abort; fi" \
     --bind "v:change-preview-window(right,42%,wrap|hidden|down,45%,wrap)" \
     --bind "o:execute-silent(open {2})" \
     --bind "w:execute-silent($self _open {3})" \
@@ -463,6 +472,7 @@ case ${1:-} in
   _refresh) refresh "${2:?}" || true ;;
   _ignore) ignore "${2:?}" ;;
   _poll) poll_now "${2:?}" ;;
+  _normal) normal_mode "${2:?}" ;;
   _add) add_link "${2:-}" "${3:?}" ;;
   *) echo "usage: review-inbox history [rows|header|preview <prId>|focus <prId> <prUrl>]" >&2; exit 2 ;;
 esac

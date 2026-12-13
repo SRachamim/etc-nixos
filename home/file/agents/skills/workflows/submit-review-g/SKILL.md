@@ -35,22 +35,15 @@ Verify the conversation contains a `/draft-review-g` output with composed findin
 
 Also extract the PR identity (repository ID, PR ID, source/target branches) from the conversation -- it was resolved in the preceding `/review-pr-g` or `/review-pr-fixes-g`.
 
-### 3. Confirm external action
+### 3. Check before posting
 
-Before confirming, compare the PR's current `lastMergeSourceCommit` (`repo_get_pull_request_by_id`) with the source SHA the review was drafted against. If they differ, stop: fetch, diff the drafted SHA against the new tip, drop findings the push resolved, re-anchor the rest, and show the user the changes before continuing. Re-check with `git ls-remote origin <source>` right before posting the first thread.
+Invoking `/submit-review-g <verdict>` after `/draft-review-g` is the user's explicit approval that **external-communications-g** requires: `/draft-review-g` presented the literal comment text, thread replies and Slack reply, and the verdict keyword names the vote. Post without asking for another confirmation.
 
-Read the reviewers' votes from the same response. On an initial review, when other reviewers fully approved the PR after `/review-pr-g` ran, say so in the confirmation -- the author may complete the PR before reading the comments. Default to posting everything, Slack signals included; the full-approval skips in steps 4 and 6 apply only to follow-up reviews.
+First compare the PR's current `lastMergeSourceCommit` (`repo_get_pull_request_by_id`) with the source SHA the review was drafted against. If they differ, stop: fetch, diff the drafted SHA against the new tip, drop findings the push resolved, re-anchor the rest, and show the user the changes; the approval covered the old draft, so wait for the user before posting. Re-check with `git ls-remote origin <source>` right before posting the first thread.
 
-Per **external-communications-g**, show what will happen:
+Read the reviewers' votes from the same response. On an initial review, when other reviewers fully approved the PR after `/review-pr-g` ran, note it in the step 7 summary -- the author may complete the PR before reading the comments. Post everything, Slack signals included; the full-approval skips in steps 4 and 6 apply only to follow-up reviews.
 
-- Number of comments to post (or "none" for `approve`).
-- Vote value and label (or "no vote" for `comment`).
-- Thread status changes (if follow-up review): N threads to resolve, N to reactivate.
-- Slack actions (if Slack-originated): reaction emoji and thread reply text.
-
-The literal comment text was already approved in `/draft-review-g` -- this confirmation covers the posting action and vote, not the content.
-
-Wait for user approval before proceeding.
+Content `/draft-review-g` didn't present (e.g. a Slack reply it didn't compose) isn't approved: compose it, show it, and wait for approval before posting that piece alone.
 
 ### 4. Post findings
 

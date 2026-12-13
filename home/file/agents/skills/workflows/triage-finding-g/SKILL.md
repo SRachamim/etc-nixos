@@ -39,6 +39,7 @@ Then:
 
 - **Review still in progress** (e.g. reviewer subagents running): queue the note. Acknowledge it in one line and gather evidence quietly, without a provisional decision. Once the raw review is presented, process every queued note in order (skip, merge, or add with an `F<n>` ID) in the same response as the raw review. In authoring mode, do this before `/refine-draft-pr-g` step 3.
 - **Authoring, verdict tables already approved** (`/refine-draft-pr-g` step 5 or later): tell the user to run `/refine-draft-pr-g` again for another pass, and stop.
+- **Reviewing a Slack-originated review** (the review skill's input was a Slack link): on the first `/triage-finding-g` or `/draft-review-g` of the conversation, react `eyes` on that Slack message (`reactions_add` with its channel and timestamp; `already_reacted` counts as success), per the **review-pr-g** Slack reaction signals. This is when the user starts on the review, so it fires even for a note queued while the review runs.
 - **No review started**: tell the user and stop. Name the matching command: `/refine-draft-pr-g` when the current branch is the user's own draft, otherwise `/review-pr-g`.
 
 ### 2. Parse the note

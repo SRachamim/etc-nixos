@@ -23,6 +23,8 @@ Collect the authoritative findings list from the conversation:
 - If `/triage-finding-g` was invoked one or more times, the most recent findings list (after all triage decisions) is authoritative.
 - Otherwise, the raw findings output from `/review-pr-g` or `/review-pr-fixes-g` is authoritative.
 
+When the review is Slack-originated (the review skill's input was a Slack link) and no earlier `/triage-finding-g` or `/draft-review-g` in the conversation reacted, react `eyes` on that Slack message now (`reactions_add` with its channel and timestamp; `already_reacted` counts as success), per the **review-pr-g** Slack reaction signals: the user starts on the review with this draft.
+
 If a `/review-pr-g` or `/review-pr-fixes-g` is still in progress (e.g. reviewer subagents running), queue the draft and run it right after the raw review and any queued triage decisions are presented -- don't stop. If no review has started and the conversation contains no raw findings from a preceding review skill, tell the user and stop.
 
 ### 3. Compose comment text

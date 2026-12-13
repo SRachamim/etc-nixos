@@ -123,10 +123,10 @@ flowchart LR
 **User invokes:**
 
 1. **/review-pr-g** -- Provide a PR ID, a Slack message link containing a review request, or let it infer from the current branch. Performs design + code evaluation, presents raw findings (severity, file, line, description). Does not compose final text or post.
-   - If triggered from Slack, adds `:eyes:` reaction to signal review started.
+   - If triggered from Slack, the first `/triage-finding-g` or `/draft-review-g` adds the `:eyes:` reaction: the requester sees it when the user starts on the review, not when the agent does.
 2. **/triage-finding-g** *(optional, one per manual note)* -- While the agent reviews, queue your own observations as `/triage-finding-g <note>`. Each is triaged against the agent's findings: skip (duplicate), merge (enriches existing), or add (new finding). The same command works on your own draft during `/refine-draft-pr-g`, where it also proposes fixes and agent improvements (see the `/draft-feature-g` note).
 3. **/draft-review-g** -- Composes the literal ADO comment text for all findings via the **delivered-text-g** stack. Presents the complete review for approval.
-4. **/submit-review-g \<verdict\>** -- Posts findings and casts a vote based on the keyword: `approve` (vote only, no comments), `comment` (post, no vote), `reject` (post + reject), `suggest` (post + approve-with-suggestions).
+4. **/submit-review-g \<verdict\>** -- Posts at once (the drafted text and the keyword are the approval) and casts a vote based on the keyword: `approve` (vote only, no comments), `comment` (post, no vote), `reject` (post + reject), `suggest` (post + approve-with-suggestions).
 5. *(Author pushes fixes)*
 6. **/review-pr-fixes-g** -- Must run in the same conversation. Evaluates whether fixes address original findings, reviews new code with full rigor, presents raw findings and resolution status.
 7. **/draft-review-g** -- Composes follow-up text (thread replies, new comments, resolution actions).

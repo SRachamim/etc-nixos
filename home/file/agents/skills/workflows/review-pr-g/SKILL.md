@@ -26,13 +26,13 @@ The conversation is titled `review-<work item id>`, per the Workflow titles sect
 
 ## Slack reaction signals
 
-When the PR was resolved from a Slack message, react to signal the review has started. This reaction appears as the user's own (the Slack token is a user token) and requires no additional approval -- the user opted in by invoking the workflow with a Slack link.
+When the PR was resolved from a Slack message, react to tell the requester the user is on it. The reaction appears as the user's own (the Slack token is a user token) and requires no additional approval -- the user opted in by invoking the workflow with a Slack link.
 
 | Moment | Reaction | When it fires |
 |--------|----------|---------------|
-| Starting review | `eyes` | Immediately after parsing the Slack link (step 2) |
+| User starts on the review | `eyes` | The user's first `/triage-finding-g` or `/draft-review-g` in the conversation -- not during this skill. The agent's raw review isn't the user's attention yet: review-inbox runs it unattended, often hours before the user looks. |
 
-Treat `already_reacted` errors as idempotent success.
+The reacting skill uses the `channel_id` and message timestamp parsed in step 2. Treat `already_reacted` errors as idempotent success.
 
 Post-review Slack signals (`:speech_balloon:`, thread replies, etc.) are handled by `/submit-review-g`.
 
@@ -54,7 +54,7 @@ If none yields a PR, ask the user and stop.
 - Fetch the user's existing threads on the PR (`repo_list_pull_request_threads`, filtered to the user's email). When the description or replies say content moved to or from sibling PRs, fetch the user's threads there too. For each resolved thread, check on the source branch that the fix landed, and report it in a thread-by-thread table. Brief the reviewers with resolved decisions as settled context, and drop findings that only reverse one unless new evidence contradicts it -- flag any kept reversal for the user. Only the user's own resolved threads are settled. A thread from another reviewer that the author closed or declined is context, not a decision: pass on the author's reasoning and have the reviewers check it against the rules again.
 - **If the PR was resolved from a Slack message** (step 1, option 2):
   - Parse the Slack link to extract `channel_id` and `thread_ts` (insert dot before last 6 digits of the `p`-prefixed timestamp).
-  - React to the Slack message with `eyes` to signal the review has started (see **Slack reaction signals**). Call `reactions_add` with the extracted `channel_id`, the message `timestamp`, and `emoji: "eyes"`.
+  - Don't react yet: `eyes` waits for the user's first triage or draft (see **Slack reaction signals**).
   - Call `conversations_replies` with the extracted `channel_id` and `thread_ts` to retrieve the full thread.
   - If there are no thread replies, call `conversations_history` scoped around the timestamp to capture surrounding messages for context.
   - Scan the thread/surrounding messages for:

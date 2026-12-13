@@ -144,8 +144,10 @@ link), such as one you started yourself, and adopts it instead of duplicating it
   new window when nothing runs it, so `/review-pr-fixes-g` runs where the first
   review ran.
 
-Slack-sourced prompts carry the message link, so the review reads the thread and
-reacts `:eyes:`. Slack search needs the `search:read` scope on
+Slack-sourced prompts carry the message link, so the review reads the thread.
+`:eyes:` goes on the request when you start on it (your first
+`/triage-finding-g` or `/draft-review-g`), not when the agent reviews, and
+`/submit-review-g <verdict>` posts at once: the draft you saw is the approval. Slack search needs the `search:read` scope on
 `SLACK_MCP_XOXP_TOKEN` for DMs and mentions. Without it, review-inbox reads
 your DM with each author of an active PR (created in the last `maxAgeDays`, or
 naming you as reviewer) instead; that misses group DMs, mentions and requests

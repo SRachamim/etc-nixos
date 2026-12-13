@@ -141,6 +141,16 @@ record_poll() {
   [ -n "$poll_result" ] || poll_result=$([ "$code" = 0 ] && echo ok || echo "exit-$code")
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$poll_start" "$(date +%s)" "$poll_trigger" \
     "$poll_opened" "$poll_followed" "$poll_result" >>"$polls"
+  [ "$poll_result" = skipped ] || refresh_rows
+}
+
+# Rebuild the history TUI's rows in the background, so it opens on
+# current statuses rather than those of its last refresh (which only runs
+# while it is open). review-inbox-history comes from the user's PATH: the
+# history package depends on this one, so it can't be pinned here.
+refresh_rows() {
+  command -v review-inbox-history >/dev/null || return 0
+  (review-inbox-history rows >/dev/null 2>&1 &) </dev/null >/dev/null 2>&1
 }
 
 poll() {
@@ -295,8 +305,12 @@ close_finished() {
 stopped() {
   local sid
   sid=$(jq -r '.session_id // empty' 2>/dev/null || true)
-  [ -n "$sid" ] && [ -s "$queue" ] || return 0
+  [ -n "$sid" ] || return 0
   awk -F'\t' -v s="$sid" '$2 == s { found = 1 } END { exit !found }' "$prs" 2>/dev/null || return 0
+  # Any turn of a PR conversation can change its status (triaged, drafted,
+  # submitted).
+  refresh_rows
+  [ -s "$queue" ] || return 0
   is_reviewing_command "$(last_command "$sid" | cut -f1)" || return 0
   log "review $sid finished; polling for the next queued PR"
   (sleep 10; REVIEW_INBOX_TRIGGER=review-done exec "$0" poll) </dev/null >>"$HOME/Library/Logs/review-inbox.log" 2>&1 &

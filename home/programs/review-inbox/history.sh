@@ -110,7 +110,7 @@ pr_extra() {
 }
 
 rows() {
-  local me tmp
+  local me tmp out
   me=$(ado_me)
   tmp=$(mktemp -d)
   mkdir -p "$tmp/pr" "$tmp/wi"
@@ -274,8 +274,11 @@ rows() {
         $status,
         $agent ] | join("  ")) ]
     | map(tostring) | join("\t")' |
-    sort -t$'\t' -k1,1n | cut -f2- | tee "$cache.tmp"
-  mv "$cache.tmp" "$cache"
+    sort -t$'\t' -k1,1n | cut -f2- | tee "$tmp/rows"
+  # Rebuilt by the TUI, polls and the Stop hook, possibly at once: each
+  # writes its own file beside the cache and swaps it in whole.
+  out=$(mktemp "$cache.XXXXXX")
+  cat "$tmp/rows" >"$out" && mv "$out" "$cache"
   rm -rf "$tmp"
 }
 

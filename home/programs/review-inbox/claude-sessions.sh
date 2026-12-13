@@ -107,6 +107,17 @@ submit_answered() {
         "(create|update)_pull_request_thread|vote_pull_request|reply_to_comment|create_pr_comment|reply_to_pr_thread|update_pr_thread_status|post_review_findings|reactions_add|conversations_add_message|slack_send_message|slack_add_reaction"))))' >/dev/null
 }
 
+# Whether session <sid>'s last /prepare-review-g drafted the review too:
+# on a re-review it runs draft-review-g and ends with the line below.
+auto_drafted() {
+  local file n
+  file=$(transcript "$1")
+  [ -n "$file" ] || return 1
+  n=$(grep -n '<command-name>/prepare-review-g' "$file" | grep '"type":"user"' | tail -1 | cut -d: -f1)
+  [ -n "$n" ] || return 1
+  tail -n +"$((n + 1))" "$file" | grep '"type":"assistant"' | grep -q 'Next: check the draft'
+}
+
 # A command typed without arguments has no <command-args> part.
 last_matching() {
   local file

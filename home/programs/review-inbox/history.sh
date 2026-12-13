@@ -128,13 +128,15 @@ rows() {
   find "$tmp/pr" -name '*.json' -size +0 -exec cat {} + | jq -s . >"$tmp/all.json"
 
   # <prId> TAB <last pipeline command> TAB <its arguments> TAB <first or
-  # fixes: which review round> TAB <yes/no: the last submit confirmed>,
-  # from the transcript.
+  # fixes: which review round> TAB <yes/no: the last submit confirmed>
+  # TAB <yes/no: the last /prepare-review-g drafted too>, from the
+  # transcript.
   awk -F'\t' '$3 ~ /^slack/ { print $1, $2 }' "$prs" |
     while read -r id sid; do
-      submitted=yes
+      submitted=yes drafted=no
       submit_answered "$sid" || submitted=no
-      printf '%s\t%s\t%s\t%s\n' "$id" "$(last_command "$sid")" "$(review_round "$sid")" "$submitted"
+      auto_drafted "$sid" && drafted=yes
+      printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$(last_command "$sid")" "$(review_round "$sid")" "$submitted" "$drafted"
     done >"$tmp/phases.tsv"
 
   # Windows whose claude exited with an error (kept open by review-inbox).
@@ -200,7 +202,7 @@ rows() {
     | (lines($events) | map(select(.[3] == "adopt") | {key: .[0], value: true}) | from_entries) as $adopted
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
     | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
-    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // ""), review: (.[3] // ""), submitted: (.[4] // "yes")}}) | from_entries) as $phase
+    | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // ""), review: (.[3] // ""), submitted: (.[4] // "yes"), drafted: (.[5] // "no")}}) | from_entries) as $phase
     | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
     | (.pullRequestId | tostring) as $id
@@ -249,6 +251,8 @@ rows() {
              else $verdict end)
        elif $cmd == "draft-review-g" then (if $state == "working" then ["drafting…", "33"] else ["drafted", "32;1"] end)
        elif $cmd == "triage-finding-g" then $reviewed
+       # A re-review by /prepare-review-g drafts the follow-up too.
+       elif $cmd == "prepare-review-g" and $state != "working" and $phase[$id].drafted == "yes" then ["drafted", "32;1"]
        elif $cmd != "" then (if $state == "working" then $reviewing else $reviewed end)
        # No pipeline command in the conversation: a vote cast in ADO
        # directly, else nothing yet.

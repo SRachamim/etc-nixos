@@ -180,7 +180,9 @@ done; a later follow-up resumes the conversation.
   `confirm submit` (your turn: the submit waits for your yes), then your verdict (`approved`,
   `approved w/ sugg`, `commented`, `waiting author`, `rejected`). A fixes
   round (any review step after the first: `/prepare-review-g` runs
-  `/review-pr-fixes-g` then) shows `re-reviewing` and `re-reviewed`.
+  `/review-pr-fixes-g` then) shows `re-reviewing`, then `drafted`: it drafts the
+  follow-up without waiting for your triage (`re-reviewed` when a re-review ran
+  without drafting).
   `needs input` (permission prompt) and `failed` (claude exited) override
   them. A `▶` and a highlighted STATUS mark the PRs waiting for you
   (`reviewed`, `re-reviewed`, `drafted`, `confirm submit`, `needs input`, `failed`, with the

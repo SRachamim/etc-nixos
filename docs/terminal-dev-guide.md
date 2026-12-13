@@ -159,6 +159,12 @@ a time: one running a review step (`/prepare-review-g`, `/review-pr-g`,
 and PRs are queued, a Claude Code Stop hook (`review-inbox stopped`) polls at
 once, so the next one starts without waiting for the schedule.
 
+The windows (`maxAgeDays`, `followUpDays`) count back from each source's last
+successful poll, not from now, so requests sent while no poll ran (Mac asleep,
+no tmux server) are picked up by the next one; a gap counts for 30 days at
+most. A source that fails keeps its old start time
+(`~/.local/state/review-inbox/sources/<name>.last`).
+
 The agent stops with the raw findings. Jump to the window (from `Ctrl+b v` or
 `workmux dashboard`), review the PR yourself, add your notes with
 `/triage-finding-g <note>`, then run `/draft-review-g` and

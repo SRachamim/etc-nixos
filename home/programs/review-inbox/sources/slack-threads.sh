@@ -18,7 +18,7 @@ slack() { curl -fsS -H "Authorization: Bearer $SLACK_MCP_XOXP_TOKEN" "$@"; }
 identity=$(slack https://slack.com/api/auth.test)
 me=$(jq -r .user_id <<<"$identity")
 workspace=$(jq -r .url <<<"$identity")
-since=$(($(date +%s) - REVIEW_INBOX_FOLLOW_UP_DAYS * 86400))
+since=$(lookback $((REVIEW_INBOX_FOLLOW_UP_DAYS * 86400)))
 
 # <prId> TAB <channel> TAB <threadTs> for every watched thread.
 threads() {

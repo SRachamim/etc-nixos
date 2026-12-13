@@ -1,7 +1,8 @@
 # Review requests posted in team channels: PR links in
-# REVIEW_INBOX_SLACK_CHANNELS from the last REVIEW_INBOX_MAX_AGE_DAYS, sent
-# by others, for active PRs that require REVIEW_INBOX_REQUIRED_TEAM (an ADO
-# reviewer group the user reviews for) and still wait for the user's vote.
+# REVIEW_INBOX_SLACK_CHANNELS from REVIEW_INBOX_MAX_AGE_DAYS before the
+# last successful poll (lookback), sent by others, for active PRs that
+# require REVIEW_INBOX_REQUIRED_TEAM (an ADO reviewer group the user
+# reviews for) and still wait for the user's vote.
 # PRs the team already approved through another member (team vote >= 5)
 # are dropped; those someone in REVIEW_INBOX_SKIP_REVIEWED_BY voted on or
 # merged, while the user didn't comment, come out as `addressed`
@@ -19,7 +20,7 @@ slack() { curl -fsS -H "Authorization: Bearer $SLACK_MCP_XOXP_TOKEN" "$@"; }
 identity=$(slack https://slack.com/api/auth.test)
 me=$(jq -r .user_id <<<"$identity")
 workspace=$(jq -r .url <<<"$identity")
-oldest=$(($(date +%s) - REVIEW_INBOX_MAX_AGE_DAYS * 86400))
+oldest=$(lookback $((REVIEW_INBOX_MAX_AGE_DAYS * 86400)))
 
 # id TAB name of every channel the user is in.
 member_channels() {
@@ -46,8 +47,7 @@ requests=$(
       echo "review-inbox: not a member of Slack channel #$name" >&2
       continue
     fi
-    slack -G https://slack.com/api/conversations.history \
-      --data-urlencode "channel=$id" --data-urlencode "oldest=$oldest" --data-urlencode limit=200 |
+    slack_history "$id" "$oldest" |
       jq -r --arg me "$me" --arg ch "$id" --arg ws "$workspace" '
         .messages[]? | select(.user != $me) | . as $m
         | .text

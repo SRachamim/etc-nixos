@@ -136,13 +136,13 @@ in
     maxAgeDays = mkOption {
       type = types.ints.positive;
       default = 3;
-      description = "Look back this many days for Slack review requests, so the first poll doesn't open the whole backlog.";
+      description = "Look back this many days for Slack review requests, so the first poll doesn't open the whole backlog. Counted from each source's last successful poll, so requests sent while no poll ran are still picked up (gaps up to 30 days).";
     };
 
     followUpDays = mkOption {
       type = types.ints.positive;
       default = 14;
-      description = "Watch review threads this many days back for the author's follow-up replies.";
+      description = "Watch review threads this many days back for the author's follow-up replies, counted from the source's last successful poll.";
     };
 
     maxOpen = mkOption {

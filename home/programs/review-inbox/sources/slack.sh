@@ -1,5 +1,5 @@
 # Review requests and "fixes addressed" follow-ups from Slack: messages
-# from others, within REVIEW_INBOX_MAX_AGE_DAYS, that link an ADO pull
+# from others, within REVIEW_INBOX_MAX_AGE_DAYS of the last successful poll (lookback), that link an ADO pull
 # request and either sit in a DM / group DM or mention the user.
 # A message that says the feedback was handled (fixed, addressed,
 # re-review, ...) is a `fixes` event; any other is a `review` request.
@@ -26,8 +26,8 @@ slack() { curl -fsS -H "Authorization: Bearer $SLACK_MCP_XOXP_TOKEN" "$@"; }
 identity=$(slack https://slack.com/api/auth.test)
 me=$(jq -r .user_id <<<"$identity")
 workspace=$(jq -r .url <<<"$identity")
-after=$(date -d "-$((REVIEW_INBOX_MAX_AGE_DAYS + 1)) days" +%F)
-oldest=$(($(date +%s) - REVIEW_INBOX_MAX_AGE_DAYS * 86400))
+oldest=$(lookback $((REVIEW_INBOX_MAX_AGE_DAYS * 86400)))
+after=$(date -d "@$((oldest - 86400))" +%F)
 me_ado=$(ado_me)
 
 # Search-result-shaped JSON ({messages: {matches: [...]}}) of the PR links
@@ -64,8 +64,7 @@ dm_messages() {
     { u = ($1 in byhandle) ? byhandle[$1] : byname[$2]; if (u != "" && (u in im)) print im[u] }
   ' "$users" <(printf '%s\n' "$ims") <(printf '%s\n' "$authors") | sort -u |
     while read -r channel; do
-      slack -G https://slack.com/api/conversations.history --data-urlencode "channel=$channel" \
-        --data-urlencode "oldest=$oldest" --data-urlencode limit=100 |
+      slack_history "$channel" "$oldest" |
         jq -c --arg ch "$channel" --arg ws "$workspace" '
           .messages[]? | select(.text | test("pullrequest/[0-9]"))
           | {user, text, ts: (.ts | tonumber), channel: {is_im: true},

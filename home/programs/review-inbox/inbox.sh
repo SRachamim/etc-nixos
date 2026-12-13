@@ -55,13 +55,20 @@ USAGE
 log() { printf '%s review-inbox: %s\n' "$(date '+%F %T')" "$*" >&2; }
 
 # All sources' lines with the source name appended. A failing source is
-# logged and skipped so the others still feed the inbox.
+# logged and skipped so the others still feed the inbox. Each source
+# looks back from its last successful poll (REVIEW_INBOX_SINCE, minus 10
+# minutes for Slack's indexing lag); a poll that ends well records its
+# start for the sources that succeeded (sources/<name>.last).
 collect() {
-  local name cmd
+  local name cmd last
   while IFS='=' read -r name cmd; do
     [ -n "$name" ] || continue
-    if ! "$cmd" | awk -v src="$name" -F'\t' -v OFS='\t' '
+    last=$state_dir/sources/$name
+    if REVIEW_INBOX_SINCE=$([ ! -s "$last.last" ] || echo $(($(cat "$last.last") - 600))) \
+      "$cmd" | awk -v src="$name" -F'\t' -v OFS='\t' '
         NF >= 2 { print $1, $2, $3, ($4 == "" ? "review" : $4), ($5 == "" ? src : $5), src }'; then
+      [ "$poll_start" = 0 ] || { mkdir -p "${last%/*}"; echo "$poll_start" >"$last.pending"; }
+    else
       log "source $name failed"
     fi
   done <<<"$REVIEW_INBOX_SOURCES"
@@ -148,6 +155,11 @@ record_poll() {
   local code=$1
   rm -f "$lock"
   [ -n "$poll_result" ] || poll_result=$([ "$code" = 0 ] && echo ok || echo "exit-$code")
+  local f
+  for f in "$state_dir"/sources/*.pending; do
+    [ -e "$f" ] || continue
+    if [ "$code" = 0 ]; then mv "$f" "${f%.pending}.last"; else rm -f "$f"; fi
+  done
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$poll_start" "$(date +%s)" "$poll_trigger" \
     "$poll_opened" "$poll_followed" "$poll_result" >>"$polls"
   [ "$poll_result" = skipped ] || refresh_rows

@@ -1,5 +1,5 @@
-# Azure DevOps helpers shared by review-inbox's commands and sources
-# (prepended to each). Needs REVIEW_INBOX_ADO_ORG, and
+# Helpers shared by review-inbox's commands and sources (prepended to
+# each): Azure DevOps calls, the sources' lookback and Slack history. Needs REVIEW_INBOX_ADO_ORG, and
 # REVIEW_INBOX_SKIP_REVIEWED_BY for handled_by_other; ADO_PAT comes from
 # ~/.secrets.
 
@@ -52,4 +52,31 @@ handled_by_other() {
         + [$comments[] | .author.displayName | select(. as $n | $names | index($n))]
         | first // empty
       end' <<<"$pr"
+}
+
+# Epoch a source looks back to: <seconds> before the source's last
+# successful poll (REVIEW_INBOX_SINCE, set by the poll), or before now on
+# the first one, so requests sent while no poll ran (asleep, no tmux
+# server) are still picked up. A gap counts for 30 days at most.
+lookback() {
+  local now since
+  now=$(date +%s)
+  since=${REVIEW_INBOX_SINCE:-$now}
+  [ "$since" -ge $((now - 30 * 86400)) ] || since=$((now - 30 * 86400))
+  [ "$since" -le "$now" ] || since=$now
+  echo $((since - $1))
+}
+
+# Every message of Slack conversation <channel> since epoch <oldest>,
+# as the pages' JSON, one per line; needs SLACK_MCP_XOXP_TOKEN.
+slack_history() {
+  local cursor="" page
+  while :; do
+    page=$(curl -fsS --max-time 30 -H "Authorization: Bearer $SLACK_MCP_XOXP_TOKEN" \
+      -G https://slack.com/api/conversations.history --data-urlencode "channel=$1" \
+      --data-urlencode "oldest=$2" --data-urlencode limit=200 --data-urlencode "cursor=$cursor") || return 1
+    jq -c . <<<"$page"
+    cursor=$(jq -r '.response_metadata.next_cursor // ""' <<<"$page")
+    [ -n "$cursor" ] || break
+  done
 }

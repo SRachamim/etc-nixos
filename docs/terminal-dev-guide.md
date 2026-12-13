@@ -194,7 +194,8 @@ done; a later follow-up resumes the conversation.
   quits. `enter` jumps to the pane running the PR's conversation (resuming a
   closed one), `o`/`w`/`s` open the PR, work item and Slack link, `p` polls now
   (the status line shows `polling…`, and new windows appear as soon as it ends,
-  with `reviewing…` while their agent works), `r` refreshes, `x` ignores the PR
+  with `reviewing…` while their agent works), `a` asks for a Slack message link
+  and reviews the PRs it links to now (see `review-inbox add`), `r` refreshes, `x` ignores the PR
   (e.g. someone else already reviewed it: its window closes, it leaves the list,
   and later requests and follow-ups for it are skipped; the conversation is kept)
   and `v` moves the preview (bottom, right, hidden). It opens on the last rows at once and
@@ -203,6 +204,14 @@ done; a later follow-up resumes the conversation.
   finished turn of a review conversation also rebuild them while it's closed,
   so it opens on current statuses.
 - `review-inbox open <id>` jumps to a PR's window the same way.
+- `review-inbox add <Slack message link>` reviews the PRs the message links to
+  at once, for a request the poll missed or one you want ahead of the queue.
+  A thread reply without a PR link uses its thread's first message. A PR
+  without a conversation gets a new `review-<id>` window; one with a
+  conversation gets a re-review, typed into it (or deferred while it's busy).
+  It skips the reviewing limit and the Slack sources' filters, unignores the
+  PR, and lists it like any Slack request (source `slack-link`; pending links
+  in `manual.tsv`).
 - `review-inbox ignore <id>` / `unignore <id>` does the same as `x` / undoes it
   (`~/.local/state/review-inbox/ignored.tsv`).
 - `review-inbox list` shows the PRs with a conversation and their session IDs

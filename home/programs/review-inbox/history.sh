@@ -373,6 +373,19 @@ poll_now() {
   refresh "$port"
 }
 
+# a: ask for a Slack message link and review the PRs it links to now
+# (review-inbox add), then refresh.
+add_link() {
+  local link
+  printf 'Slack message link: '
+  read -r link
+  [ -n "$link" ] || return 0
+  if ! "$REVIEW_INBOX_BIN" add "$link"; then
+    printf 'Press Enter to go back. '
+    read -r _
+  fi
+}
+
 # x: ignore the PR and drop its row from the cache at once.
 ignore() {
   "$REVIEW_INBOX_BIN" ignore "$1" 2>/dev/null || true
@@ -402,14 +415,14 @@ ticker() {
 # the search line and frees those keys for typing until enter (keep the
 # filter) or esc (drop it).
 tui() {
-  local keys=j,k,g,G,d,u,q,o,w,s,p,r,x,v,/
+  local keys=j,k,g,G,d,u,q,o,w,s,a,p,r,x,v,/
   mkdir -p "$state_dir"
   [ -e "$cache" ] || : >"$cache"
   fzf <"$cache" \
     --ansi --delimiter='\t' --with-nth=5 --no-sort --tiebreak=index \
     --layout=reverse --info=inline-right --prompt='/ ' --no-input \
     --header="$(header)" --header-first \
-    --footer='j/k move · g/G top/bottom · ^d/^u half page · / search · enter focus · o PR · w work item · s Slack · p poll · r refresh · x ignore · v preview · q quit' \
+    --footer='j/k move · g/G top/bottom · ^d/^u half page · / search · enter focus · o PR · w work item · s Slack · a add link · p poll · r refresh · x ignore · v preview · q quit' \
     --preview="$self preview {1}" --preview-window='down,45%,wrap' \
     --listen \
     --bind "start:execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
@@ -422,6 +435,7 @@ tui() {
     --bind "w:execute-silent($self _open {3})" \
     --bind "s:execute-silent($self _open {4})" \
     --bind "x:execute-silent($self _ignore {1})+reload-sync(cat $cache)" \
+    --bind "a:execute($self _add)+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" || true
 }
@@ -439,5 +453,6 @@ case ${1:-} in
   _refresh) refresh "${2:?}" || true ;;
   _ignore) ignore "${2:?}" ;;
   _poll) poll_now "${2:?}" ;;
+  _add) add_link ;;
   *) echo "usage: review-inbox history [rows|header|preview <prId>|focus <prId> <prUrl>]" >&2; exit 2 ;;
 esac

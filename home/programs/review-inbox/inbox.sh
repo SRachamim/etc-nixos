@@ -17,6 +17,9 @@
 # REVIEW_INBOX_MAX_OPEN conversations are reviewing at once; the rest wait,
 # and a review that finishes polls again (the `stopped` Claude Code hook).
 # Every prompt is /prepare-review-g; workmux dashboard lists the windows.
+# `add <Slack link>` feeds the PRs one message links to straight in
+# (source `slack-link`), past the reviewing limit and the Slack sources'
+# filters, and polls at once.
 # Windows of PRs that need nothing more from the user (merged, abandoned,
 # or handled by someone in skipReviewedBy before the user got involved)
 # are closed at the start of each poll.
@@ -29,6 +32,7 @@ lock=$state_dir/polling      # PID of the running poll
 queue=$state_dir/queue.tsv   # prId TAB prompt argument TAB source: waiting for a free window (last poll)
 addressed=$state_dir/addressed.tsv # prId TAB slack link TAB source TAB epoch TAB reviewer: handled by someone else
 ignored=$state_dir/ignored.tsv     # prId TAB epoch: PRs the user chose to ignore
+manual=$state_dir/manual.tsv       # source lines from `add`, until a poll acts on them
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
 
@@ -41,6 +45,7 @@ Usage: review-inbox <command>
   open <prId>       Focus the PR's window, resuming its conversation if it was closed
   ignore <prId>     Stop handling the PR: close its window, hide it, skip its events
   unignore <prId>   Handle the PR again from the next poll
+  add <slackLink>   Review the PRs a Slack message links to now
   prune <prId> <reason>  Close a finished PR's windows ("handled by <name>" also ignores it)
   history           Browse the review history (TUI)
   stopped           Claude Code Stop hook: poll when a review ends and PRs wait
@@ -60,6 +65,9 @@ collect() {
       log "source $name failed"
     fi
   done <<<"$REVIEW_INBOX_SOURCES"
+  if [ -s "$manual" ]; then
+    awk -F'\t' -v OFS='\t' '{ print $1, $2, $3, $4, $5, "slack-link" }' "$manual"
+  fi
 }
 
 # Turn source lines into actions, oldest PR first (no empty fields: bash
@@ -208,7 +216,7 @@ poll() {
         if [ -n "$sid" ]; then
           action=adopt
           printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
-        elif [ "$slots" -le 0 ]; then
+        elif [ "$slots" -le 0 ] && [ "$src" != slack-link ]; then
           printf '%s\t%s\t%s\n' "$id" "$arg" "$src" >>"$queue.tmp"
           continue
         else
@@ -232,7 +240,7 @@ poll() {
           action=send
           tmux send-keys -t "$pane" -l "$prompt"
           tmux send-keys -t "$pane" Enter
-        elif [ "$slots" -le 0 ]; then
+        elif [ "$slots" -le 0 ] && [ "$src" != slack-link ]; then
           printf '%s\t%s\t%s\n' "$id" "$arg" "$src" >>"$queue.tmp"
           continue
         else
@@ -247,6 +255,84 @@ poll() {
     [ "$action" = mark ] || log "$action $name from $src ($key)"
   done < <(plan)
   mv "$queue.tmp" "$queue"
+  # Added links stay until acted on: a follow-up waits while its
+  # conversation is busy.
+  if [ -s "$manual" ]; then
+    awk -F'\t' 'FILENAME == ARGV[1] { done[$1 SUBSEP $2]; next }
+      FILENAME == ARGV[2] { tracked[$1]; next }
+      !(($1 SUBSEP $5) in done) && !($4 == "review" && ($1 in tracked))' \
+      "$events" "$prs" "$manual" >"$manual.tmp" && mv "$manual.tmp" "$manual"
+  fi
+}
+
+# Text of the Slack message <ts> in <channel>, in thread <thread> (its own
+# ts when not a reply).
+slack_text() {
+  local api=conversations.history args=()
+  [ "$3" = "$2" ] || { api=conversations.replies; args=(--data-urlencode "ts=$3" --data-urlencode "oldest=$2"); }
+  curl -fsS --max-time 30 -H "Authorization: Bearer ${SLACK_MCP_XOXP_TOKEN:?SLACK_MCP_XOXP_TOKEN is not set (expected in ~/.secrets)}" \
+    -G "https://slack.com/api/$api" --data-urlencode "channel=$1" "${args[@]}" \
+    --data-urlencode "latest=$2" --data-urlencode inclusive=true --data-urlencode limit=1 |
+    jq -er --arg ts "$2" 'if .ok then [.messages[]? | select(.ts == $ts) | .text] | first else error(.error) end'
+}
+
+# Review the PRs a Slack message links to, now: a new review for a PR
+# without a conversation, a follow-up (re-review) for one with. It skips
+# the Slack sources' filters (the user asked for it) and the reviewing
+# limit, unignores the PR, and polls only the added links.
+add_link() {
+  local link=$1 channel ts thread text id url kind n=0
+  if [[ ! $link =~ /archives/([A-Z0-9]+)/p([0-9]{10})([0-9]{6}) ]]; then
+    echo "review-inbox: not a Slack message link: $link" >&2
+    return 2
+  fi
+  channel=${BASH_REMATCH[1]}
+  ts=${BASH_REMATCH[2]}.${BASH_REMATCH[3]}
+  thread=$ts
+  [[ ! $link =~ thread_ts=([0-9.]+) ]] || thread=${BASH_REMATCH[1]}
+  if [ -z "${SLACK_MCP_XOXP_TOKEN:-}" ] && [ -r "$HOME/.secrets" ]; then
+    set +u
+    # shellcheck source=/dev/null
+    source "$HOME/.secrets"
+    set -u
+  fi
+  # A thread reply ("fixed, please review again") often links no PR: its
+  # thread's first message does.
+  text=$(slack_text "$channel" "$ts" "$thread") || {
+    echo "review-inbox: can't read the Slack message $link" >&2
+    return 1
+  }
+  if ! grep -q 'pullrequest/[0-9]' <<<"$text" && [ "$thread" != "$ts" ]; then
+    text+=$'\n'$(slack_text "$channel" "$thread" "$thread") || true
+  fi
+  mkdir -p "$state_dir"
+  touch "$prs" "$manual"
+  while read -r id url; do
+    [ -n "$id" ] || continue
+    kind=review
+    ! awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$prs" || kind=fixes
+    awk -F'\t' -v id="$id" -v k="$link" '$1 == id && $5 == k { found = 1 } END { exit !found }' "$manual" ||
+      printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$link" "$kind" "$link" >>"$manual"
+    unignore_pr "$id" >/dev/null 2>&1
+    log "added $id ($kind) from $link"
+    n=$((n + 1))
+  done < <(grep -oE 'https://dev\.azure\.com/[^|>]+/pullrequest/[0-9]+' <<<"$text" |
+    sed -E 's|.*/pullrequest/([0-9]+)$|\1 &|' | sort -u -k1,1)
+  if [ "$n" = 0 ]; then
+    echo "review-inbox: the message links no pull request: $link" >&2
+    return 1
+  fi
+  # A running poll would make this one skip; wait for it (it may act on
+  # the link itself).
+  local tries=0
+  while [ -s "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null && [ "$tries" -lt 120 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+  # Globals, not a prefix assignment: record_poll runs from the EXIT trap,
+  # after poll returns.
+  REVIEW_INBOX_SOURCES="" poll_trigger=add
+  poll
 }
 
 # Focus the pane running the PR's conversation, wherever it is; reopen it
@@ -373,6 +459,7 @@ case ${1:-} in
   open) open_pr "${2:?usage: review-inbox open <prId>}" ;;
   ignore) ignore_pr "${2:?usage: review-inbox ignore <prId>}" ;;
   prune) prune_pr "${2:?usage: review-inbox prune <prId> <reason>}" "${3:?usage: review-inbox prune <prId> <reason>}" ;;
+  add) add_link "${2:?usage: review-inbox add <slackLink>}" ;;
   unignore) unignore_pr "${2:?usage: review-inbox unignore <prId>}" ;;
   history) shift; exec review-inbox-history "$@" ;;
   stopped) stopped ;;

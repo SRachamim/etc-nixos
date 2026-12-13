@@ -131,9 +131,10 @@ link), such as one you started yourself, and adopts it instead of duplicating it
   through Slack (plain ADO reviewer assignments) are ignored, and so are PRs
   someone in `skipReviewedBy` (Gilad Dayagi) already started reviewing (voted on,
   commented on or merged), unless you voted or commented on them first: once you're involved, the PR stays yours.
-- **Cleanup**: each poll closes the windows of PRs that need nothing more from
-  you: ignored (`x`), merged, abandoned, or handled by someone in
-  `skipReviewedBy` before you got involved. It closes every window of such a
+- **Cleanup**: each poll and each list refresh close the windows of PRs that
+  need nothing more from you: ignored (`x`), merged, abandoned, or handled by
+  someone in `skipReviewedBy` before you got involved; a handled one is also
+  ignored, so it stays gone if that reviewer's vote resets. It closes every window of such a
   PR, including duplicates. Their conversations stay on disk; `review-inbox open <id>`
   resumes one.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was

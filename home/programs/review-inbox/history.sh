@@ -283,6 +283,16 @@ rows() {
   # writes its own file beside the cache and swaps it in whole.
   out=$(mktemp "$cache.XXXXXX")
   cat "$tmp/rows" >"$out" && mv "$out" "$cache"
+
+  # Prune the PRs left out above as merged, abandoned or handled by
+  # someone else: on every refresh, not only every poll, so their windows
+  # close soon after (review-inbox prune; quiet when nothing changes).
+  {
+    jq -r '.[] | select(.status == "completed" or .status == "abandoned") | "\(.pullRequestId)\tPR \(.status)"' "$tmp/all.json"
+    cat "$tmp"/wi/*.tsv 2>/dev/null | awk -F'\t' '$3 != "" { print $1 "\thandled by " $3 }'
+  } | while IFS=$'\t' read -r id reason; do
+    "$REVIEW_INBOX_BIN" prune "$id" "$reason" >>"$HOME/Library/Logs/review-inbox.log" 2>&1 || true
+  done
   rm -rf "$tmp"
 }
 

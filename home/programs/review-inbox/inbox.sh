@@ -41,6 +41,7 @@ Usage: review-inbox <command>
   open <prId>       Focus the PR's window, resuming its conversation if it was closed
   ignore <prId>     Stop handling the PR: close its window, hide it, skip its events
   unignore <prId>   Handle the PR again from the next poll
+  prune <prId> <reason>  Close a finished PR's windows ("handled by <name>" also ignores it)
   history           Browse the review history (TUI)
   stopped           Claude Code Stop hook: poll when a review ends and PRs wait
 USAGE
@@ -267,10 +268,30 @@ open_pr() {
   tmux switch-client -t "$pane"
 }
 
-# Close the windows of PRs that need nothing more from the user: ignored,
-# merged, abandoned, or handled by someone in skipReviewedBy while the
-# user isn't involved (see handled_by_other). Their conversations stay on disk:
-# `review-inbox open <id>` resumes one.
+# Prune PR <id>, which needs nothing more from the user for <reason>:
+# "handled by <name>" (see handled_by_other) ignores it, so a later
+# request or a vote reset doesn't bring it back; "PR completed" / "PR
+# abandoned" just goes. Either way its windows close; the conversation
+# stays on disk (`review-inbox open <id>` resumes it). Quiet when there
+# is nothing to do: the history TUI calls it on every refresh.
+prune_pr() {
+  local id=$1 reason=$2
+  mkdir -p "$state_dir"
+  touch "$ignored"
+  if [[ $reason == "handled by "* ]] &&
+    ! awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored"; then
+    printf '%s\t%s\n' "$id" "$(date +%s)" >>"$ignored"
+    log "ignored $id: $reason"
+  fi
+  if [ -n "$(window_id "$id" 2>/dev/null)" ]; then
+    close_windows "$id"
+    log "closed review-$id: $reason"
+  fi
+}
+
+# Prune the PRs with a review window that need nothing more from the
+# user: ignored, merged, abandoned, or handled by someone in
+# skipReviewedBy while the user isn't involved.
 close_finished() {
   local name id pr status reason
   touch "$ignored"
@@ -278,8 +299,7 @@ close_finished() {
     while read -r name; do
       id=${name#review-}
       if awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored"; then
-        close_windows "$id"
-        log "closed $name: ignored"
+        prune_pr "$id" ignored
         continue
       fi
       pr=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1") || continue
@@ -292,8 +312,7 @@ close_finished() {
           reason="handled by $reason"
           ;;
       esac
-      close_windows "$id"
-      log "closed $name: $reason"
+      prune_pr "$id" "$reason"
     done || true
 }
 
@@ -353,6 +372,7 @@ case ${1:-} in
   list) list ;;
   open) open_pr "${2:?usage: review-inbox open <prId>}" ;;
   ignore) ignore_pr "${2:?usage: review-inbox ignore <prId>}" ;;
+  prune) prune_pr "${2:?usage: review-inbox prune <prId> <reason>}" "${3:?usage: review-inbox prune <prId> <reason>}" ;;
   unignore) unignore_pr "${2:?usage: review-inbox unignore <prId>}" ;;
   history) shift; exec review-inbox-history "$@" ;;
   stopped) stopped ;;

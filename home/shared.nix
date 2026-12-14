@@ -508,7 +508,9 @@ EOF
         set -g status-left-length 100
         set -g status-right-length 100
         set -g status-left  "#{E:@catppuccin_status_session}"
-        set -g status-right "#{E:@catppuccin_status_directory}"
+        # @review_inbox_status: review-inbox's "need you" count (empty when unset).
+        set -g status-right "#{E:@review_inbox_status}"
+        set -ag status-right "#{E:@catppuccin_status_directory}"
         set -ag status-right "#{E:@catppuccin_status_date_time}"
         # tmux underlines the current tab by default; catppuccin leaves it set,
         # which draws a line under the rounded pill.

@@ -230,7 +230,9 @@ done; a later follow-up resumes the conversation.
   `needs input` (permission prompt) and `failed` (claude exited) override
   them. A `▶` and a highlighted STATUS mark the PRs waiting for you
   (`reviewed`, `re-reviewed`, `drafted`, `confirm submit`, `needs input`, `failed`, with the
-  agent not working), and the status line counts them (`▶ 2 need you`). The preview shows reviewers'
+  agent not working), and the status line counts them (`▶ 2 need you`). The tmux status bar shows
+  the same count (`▶ 2 reviews`, nothing at 0), and a sound plays when it
+  changes: Glass when a PR starts waiting for you, Pop when one stops. The preview shows reviewers'
   votes, author pushes, round times and the agent's last lines. Keys are
   vim-style: `j`/`k` move, `g`/`G` top and bottom, `^d`/`^u` half a page, `/`
   searches (`enter` keeps the filter, `esc` drops it; `esc` again quits), `q`

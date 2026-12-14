@@ -176,6 +176,8 @@ in
       programs.tmux.extraConfig = ''
         # --- review-inbox ---
         bind v display-popup -E -w 90% -h 80% "review-inbox history"
+        # Reviews waiting for you (the list's ▶ rows); status-right shows it.
+        set -g @review_inbox_status "#(${lib.getExe history} status)"
       '';
     }
 

@@ -23,6 +23,7 @@ pinned=$state_dir/pinned.tsv # PRs added by hand: shown whoever handles them
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
 refreshing=$state_dir/history.refreshing # PID of the refresh rebuilding the cache
+need=$state_dir/history.need # "need you" count the last chime was for
 adding=$state_dir/history.adding # what `a` (add a Slack link) is doing, or how it ended
 self=$0
 org=$REVIEW_INBOX_ADO_ORG
@@ -78,7 +79,7 @@ header() {
   if [ -s "$adding" ] && [ -z "$(find "$adding" -mmin +1)" ]; then
     printf ' · %s' "$(cat "$adding")"
   fi
-  yours=$(grep -c '▶' "$cache" 2>/dev/null) || yours=0
+  yours=$(need_count)
   if [ "$yours" -gt 0 ]; then printf ' · \033[33;1m▶ %s need you\033[0m\n' "$yours"; else printf '\n'; fi
   printf '\033[2m   %-11s  %-6s  %-48s  %-18s  %-14s  %-16s  %-6s  %-17s  %s\033[0m\n' \
     ASKED PR TITLE TARGET "WORK ITEMS" AUTHOR ROUNDS STATUS AGENT
@@ -281,6 +282,7 @@ rows() {
     sort -t$'\t' -k1,1n | cut -f2- | tee "$tmp/rows"
   # Rebuilt by the TUI, polls and the Stop hook, possibly at once.
   swap_cache "$tmp/rows"
+  chime
 
   # Prune the PRs left out above as merged, abandoned or handled by
   # someone else: on every refresh, not only every poll, so their windows
@@ -292,6 +294,30 @@ rows() {
     "$REVIEW_INBOX_BIN" prune "$id" "$reason" >>"$HOME/Library/Logs/review-inbox.log" 2>&1 || true
   done
   rm -rf "$tmp"
+}
+
+# PRs waiting for the user (the ▶ rows).
+need_count() { grep -c '▶' "$cache" 2>/dev/null || true; }
+
+# Play a sound when the "need you" count changes: Glass when a PR starts
+# waiting for the user, Pop when one stops. macOS only (afplay).
+chime() {
+  local now before
+  now=$(need_count)
+  before=$(cat "$need" 2>/dev/null || echo "$now")
+  echo "$now" >"$need"
+  [ "$now" != "$before" ] && command -v afplay >/dev/null || return 0
+  local sound=Pop
+  [ "$now" -lt "$before" ] || sound=Glass
+  (afplay "/System/Library/Sounds/$sound.aiff" &) </dev/null >/dev/null 2>&1
+}
+
+# tmux status segment: the "need you" count, or nothing when it's 0.
+status() {
+  local n
+  n=$(need_count)
+  [ "$n" -gt 0 ] || return 0
+  printf '#[fg=yellow,bold]▶ %s review%s #[default]' "$n" "$([ "$n" = 1 ] || echo s)"
 }
 
 preview() {
@@ -411,6 +437,7 @@ case ${1:-} in
   "") tui ;;
   rows) rows ;;
   header) header ;;
+  status) status ;;
   preview) preview "${2:?}" ;;
   focus) focus "${2:?}" "${3:?}" ;;
   _pr) mkdir -p "${3:?}"; pr_json "${2:?}" >"$3/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;

@@ -6,6 +6,7 @@
 #   sprint-board rows             rebuild the rows (cached for the next start)
 #   sprint-board header           the sprint line and column titles
 #   sprint-board preview <id>     one item, from the last rows' JSON
+#   sprint-board status           tmux status segment: the ▶ count
 #
 # An item's agent is the tmux window `wi-<id>` that `a` opens (claude
 # running /deliver-feature-g, or /fix-bug-g for bugs, in
@@ -34,6 +35,7 @@ cache=$state_dir/rows.tsv
 items=$state_dir/items.json   # the last rows' items, related items, PRs, states
 sprint=$state_dir/sprint.json # the current iteration
 refreshing=$state_dir/refreshing # PID of the refresh rebuilding the cache
+unblocked=$state_dir/unblocked # ▶ count the last chime was for
 self=$0
 org=$SPRINT_BOARD_ADO_ORG
 project=$SPRINT_BOARD_ADO_PROJECT
@@ -264,6 +266,40 @@ rows() {
 
   mv "$tmp/items.json" "$items"
   swap_cache "$tmp/rows"
+  chime
+}
+
+# Items nothing blocks the user on (the ▶ rows: field 6).
+unblocked_count() { awk -F'\t' '$6 == "yes"' "$cache" 2>/dev/null | wc -l | tr -d ' '; }
+
+# Play a sound when the ▶ count changes: Ping when an item becomes
+# workable, Bottle when one stops (review-inbox uses Glass and Pop).
+# macOS only (afplay).
+chime() {
+  local now before sound=Bottle
+  now=$(unblocked_count)
+  before=$(cat "$unblocked" 2>/dev/null || echo "$now")
+  echo "$now" >"$unblocked"
+  [ "$now" != "$before" ] && command -v afplay >/dev/null || return 0
+  [ "$now" -lt "$before" ] || sound=Ping
+  (afplay "/System/Library/Sounds/$sound.aiff" &) </dev/null >/dev/null 2>&1
+}
+
+# tmux status segment: the ▶ count, or nothing at 0. tmux runs it every
+# status-interval, so it also rebuilds rows older than
+# SPRINT_BOARD_STATUS_REFRESH seconds in the background: the count stays
+# current while the board is closed, as long as a tmux server runs.
+status() {
+  local n age
+  age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || echo 0) ))
+  if [ "$age" -ge "$SPRINT_BOARD_STATUS_REFRESH" ] &&
+    ! { [ -s "$refreshing" ] && kill -0 "$(cat "$refreshing")" 2>/dev/null; }; then
+    (nohup "$self" _rows </dev/null >/dev/null 2>&1 &)
+  fi
+  n=$(unblocked_count)
+  [ "$n" -gt 0 ] || return 0
+  # range=user|sprint: a click opens the board (tmux.conf binding).
+  printf '#[range=user|sprint]#[fg=cyan,bold]▶ %s sprint #[default]#[norange]' "$n"
 }
 
 # One item from the last rows' JSON: no network, so moving the cursor
@@ -427,6 +463,8 @@ case ${1:-} in
   "") tui ;;
   rows) rows ;;
   header) header ;;
+  status) status ;;
+  _rows) echo $$ >"$refreshing"; rows || true; rm -f "$refreshing" ;;
   preview) preview "${2:?}" ;;
   _pr) pr_with_build "${2:?}" >"${3:?}/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
   _open) open_urls "${2:?}" ;;

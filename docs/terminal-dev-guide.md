@@ -122,7 +122,12 @@ to you in the team's current iteration (`programs.sprint-board.team`, default
 Active, Code Review, Stabilizing, Triaged, Blocked, …, Resolved, Deployed,
 Closed), then by priority, then oldest first; states keep ADO's colours. The status line shows the sprint, the days left, how many
 items are resolved or done, and how many nothing blocks you on (`▶ N
-unblocked`). NEXT says what an item waits for, with `▶` when it's on you:
+unblocked`). The tmux status bar shows the same count (`▶ 6 sprint`, nothing
+at 0; click it to open the board), and a sound plays when it changes: Ping when
+an item becomes workable, Bottle when one stops. While a tmux server runs, the
+status bar rebuilds rows older than 5 minutes in the background
+(`programs.sprint-board.statusRefresh`), so the count stays current with the
+board closed. NEXT says what an item waits for, with `▶` when it's on you:
 `▶ triage` (New, ReOpened), `▶ ready` (proposed, every predecessor done),
 `▶ unblocked` (Blocked, but every predecessor is done: update its state),
 `▶ fix PR` (a reviewer rejected or waits for you), `▶ fix build` (the PR's build failed), `▶ doing` (in progress,
@@ -148,7 +153,7 @@ window, which `enter` and `a` prefer from then on. `t` picks one of the item's t
 (ADO's refusal, such as a field the state requires, stays on screen until a
 key). `e` asks for the remaining and completed hours (`enter` on an empty
 answer keeps the value). It opens on the last rows and refreshes on open and
-every 30s while open; nothing polls while it's closed.
+every 30s while open; while closed, only the status bar refreshes it (above).
 
 ### Pull-based PR reviews (review-inbox)
 

@@ -1,7 +1,7 @@
 # sprint-board: an fzf TUI over my work items in the team's current ADO
-# sprint (tmux prefix b), on demand: it refreshes while open and has no
-# background poller. Built on the dashboard frame shared with
-# review-inbox's history (../lib).
+# sprint (tmux prefix b). It refreshes while open; while closed, its tmux
+# status segment (the ▶ count) refreshes stale rows, so no launchd poller.
+# Built on the dashboard frame shared with review-inbox's history (../lib).
 { config, pkgs, lib, ... }:
 let
   cfg = config.programs.sprint-board;
@@ -18,6 +18,7 @@ let
       SPRINT_BOARD_TEAM = cfg.team;
       SPRINT_BOARD_REPO = cfg.repoPath;
       SPRINT_BOARD_BUILD = cfg.buildPipeline;
+      SPRINT_BOARD_STATUS_REFRESH = toString cfg.statusRefresh;
       SPRINT_BOARD_STATE_ORDER = lib.concatStringsSep "\n" cfg.stateOrder;
     };
     # ../lib/ado.sh sources ~/.secrets for the ADO token.
@@ -46,6 +47,12 @@ in
       description = "Row order by state, in the order work flows; states not listed follow, by category (proposed, in progress, resolved, completed). Within a state, rows go by priority, then oldest first.";
     };
 
+    statusRefresh = mkOption {
+      type = types.ints.positive;
+      default = 300;
+      description = "Seconds after which the tmux status segment rebuilds the board's rows in the background, so its count stays current while the board is closed (only while a tmux server runs).";
+    };
+
     buildPipeline = mkOption {
       type = types.str;
       default = "gated-common";
@@ -64,6 +71,9 @@ in
     programs.tmux.extraConfig = ''
       # --- sprint-board ---
       bind b display-popup -E -w 90% -h 80% "sprint-board"
+      # Items nothing blocks you on (the board's ▶ rows); status-right
+      # shows it, and a click on it opens the board (home/shared.nix).
+      set -g @sprint_board_status "#(${lib.getExe board} status)"
     '';
   };
 }

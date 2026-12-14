@@ -508,8 +508,17 @@ EOF
         set -g status-left-length 100
         set -g status-right-length 100
         set -g status-left  "#{E:@catppuccin_status_session}"
-        # @review_inbox_status: review-inbox's "need you" count (empty when unset).
+        # @review_inbox_status: review-inbox's "need you" count, and
+        # @sprint_board_status: the sprint board's ▶ count (empty when unset).
         set -g status-right "#{E:@review_inbox_status}"
+        set -ag status-right "#{E:@sprint_board_status}"
+        # A click on a count opens its popup; any other status click keeps
+        # the default (select the clicked window).
+        bind -n MouseDown1Status if -F "#{==:#{mouse_status_range},reviews}" \
+          'display-popup -E -w 90% -h 80% "review-inbox history"' {
+            if -F "#{==:#{mouse_status_range},sprint}" \
+              'display-popup -E -w 90% -h 80% "sprint-board"' "switch-client -t ="
+          }
         set -ag status-right "#{E:@catppuccin_status_directory}"
         set -ag status-right "#{E:@catppuccin_status_date_time}"
         # tmux underlines the current tab by default; catppuccin leaves it set,

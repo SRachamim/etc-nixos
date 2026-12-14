@@ -97,7 +97,7 @@ let
     };
     # history.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
-    text = withLibs [ ../lib/ado.sh ./ado.sh ./claude-sessions.sh ] ./history.sh;
+    text = withLibs [ ../lib/ado.sh ../lib/fzf-dashboard.sh ./ado.sh ./claude-sessions.sh ] ./history.sh;
   };
 in
 {

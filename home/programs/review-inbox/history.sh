@@ -27,13 +27,6 @@ self=$0
 org=$REVIEW_INBOX_ADO_ORG
 project=$REVIEW_INBOX_ADO_PROJECT
 
-ago() {
-  local s=$1
-  if [ "$s" -lt 60 ]; then echo "${s}s"
-  elif [ "$s" -lt 3600 ]; then echo "$((s / 60))m"
-  else echo "$((s / 3600))h$(printf '%02d' $((s % 3600 / 60)))m"; fi
-}
-
 # ● polling every 10m · up since 16:41 (2h04m) · last 18:41 ✓ opened 1 · next in 6m · 3/3 windows
 header() {
   local now loaded yours state="" interval=$REVIEW_INBOX_INTERVAL
@@ -79,11 +72,7 @@ header() {
 
   printf ' · %s/%s reviewing' "$(reviewing_count "$prs")" "$REVIEW_INBOX_MAX_OPEN"
   # The rows are the cache until a refresh replaces them: say how old.
-  if [ -s "$refreshing" ] && kill -0 "$(cat "$refreshing")" 2>/dev/null; then
-    printf ' · \033[33mrefreshing…\033[0m'
-  elif [ -s "$cache" ]; then
-    printf ' · rows from %s' "$(date -d "@$(stat -c %Y "$cache")" +%H:%M)"
-  fi
+  rows_age
   # A running add, or how the last one ended (shown for a minute).
   if [ -s "$adding" ] && [ -z "$(find "$adding" -mmin +1)" ]; then
     printf ' · %s' "$(cat "$adding")"
@@ -284,10 +273,8 @@ rows() {
         $agent ] | join("  ")) ]
     | map(tostring) | join("\t")' |
     sort -t$'\t' -k1,1n | cut -f2- | tee "$tmp/rows"
-  # Rebuilt by the TUI, polls and the Stop hook, possibly at once: each
-  # writes its own file beside the cache and swaps it in whole.
-  out=$(mktemp "$cache.XXXXXX")
-  cat "$tmp/rows" >"$out" && mv "$out" "$cache"
+  # Rebuilt by the TUI, polls and the Stop hook, possibly at once.
+  swap_cache "$tmp/rows"
 
   # Prune the PRs left out above as merged, abandoned or handled by
   # someone else: on every refresh, not only every poll, so their windows
@@ -359,13 +346,6 @@ focus() {
   fi
 }
 
-open_urls() {
-  local url
-  for url in "$@"; do
-    [ "$url" = - ] || open "$url"
-  done
-}
-
 # ^p: poll now, show "polling…" while it runs, then reload so the new
 # review windows appear at once (their reviews still running).
 poll_now() {
@@ -381,13 +361,6 @@ poll_now() {
 # Normal mode's single-key actions, and the prompt `a` shows.
 keys=j,k,g,G,d,u,q,o,w,s,a,p,r,x,v,/
 add_prompt='Slack link: '
-
-# Back to normal mode with an empty query. Sent through --listen, not
-# returned by a transform: fzf 0.74 keeps the query when a transform's
-# actions clear it and hide the input.
-normal_mode() {
-  curl -fsS -XPOST "localhost:$1" -d "clear-query+change-prompt(/ )+enable-search+hide-input+rebind($keys)" >/dev/null 2>&1 || true
-}
 
 # a: the search line turns into a "Slack link:" prompt; enter runs
 # review-inbox add on it in the background, saying so in the status line,
@@ -412,51 +385,20 @@ ignore() {
   awk -F'\t' -v id="$1" '$1 != id' "$cache" >"$cache.tmp" && mv "$cache.tmp" "$cache"
 }
 
-# Rebuild the rows in the background (ADO calls take seconds), then swap
-# them in from the cache, so the list never sits empty while they load.
-refresh() {
-  echo $$ >"$refreshing"
-  curl -fsS -XPOST "localhost:$1" -d "transform-header($self header)" >/dev/null 2>&1 || true
-  "$self" rows >/dev/null 2>&1 || true
-  rm -f "$refreshing"
-  curl -fsS -XPOST "localhost:$1" -d "reload-sync(cat $cache)+transform-header($self header)" >/dev/null 2>&1
-}
-
-# Refreshes the running fzf at once and then every 30s; stops when fzf is gone.
-ticker() {
-  refresh "$1" || return 0
-  while sleep 30; do
-    refresh "$1" || break
-  done
-}
-
-# Vim-style and modal: it opens in normal mode with the search line
-# hidden, where single keys act (j/k move, o opens the PR...); `/` shows
-# the search line and frees those keys for typing until enter (keep the
-# filter) or esc (drop it).
+# Normal mode as in fzf-dashboard.sh, plus `a`, whose prompt takes enter.
 tui() {
   mkdir -p "$state_dir"
-  [ -e "$cache" ] || : >"$cache"
-  fzf <"$cache" \
-    --ansi --delimiter='\t' --with-nth=5 --no-sort --tiebreak=index \
-    --layout=reverse --info=inline-right --prompt='/ ' --no-input \
-    --header="$(header)" --header-first \
-    --footer='j/k move · g/G top/bottom · ^d/^u half page · / search · enter focus · o PR · w work item · s Slack · a add link · p poll · r refresh · x ignore · v preview · q quit' \
-    --preview="$self preview {1}" --preview-window='down,45%,wrap' \
-    --listen \
-    --bind "start:execute-silent($self _ticker \$FZF_PORT >/dev/null 2>&1 &)" \
-    --bind 'j:down,k:up,g:first,G:last,d:half-page-down,u:half-page-up,ctrl-d:half-page-down,ctrl-u:half-page-up,q:abort' \
-    --bind "/:show-input+unbind($keys)" \
+  dashboard_fzf \
+    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter focus · o PR · w work item · s Slack · a add link · p poll · r refresh · x ignore · v preview · q quit' \
+    "execute-silent($self focus {1} {2})+abort" \
+    --with-nth=5 \
     --bind "a:change-prompt($add_prompt)+disable-search+clear-query+show-input+unbind($keys)" \
     --bind "enter:transform:if [ \"\$FZF_PROMPT\" = '$add_prompt' ]; then echo \"execute-silent($self _add {q} \$FZF_PORT >/dev/null 2>&1 &)\"; elif [ \"\$FZF_INPUT_STATE\" = hidden ]; then echo \"execute-silent($self focus {1} {2})+abort\"; else echo 'hide-input+rebind($keys)'; fi" \
-    --bind "esc:transform:if [ \"\$FZF_INPUT_STATE\" != hidden ]; then echo \"execute-silent($self _normal \$FZF_PORT >/dev/null 2>&1 &)\"; elif [ -n \"\$FZF_QUERY\" ]; then echo clear-query; else echo abort; fi" \
-    --bind "v:change-preview-window(right,42%,wrap|hidden|down,45%,wrap)" \
     --bind "o:execute-silent(open {2})" \
     --bind "w:execute-silent($self _open {3})" \
     --bind "s:execute-silent($self _open {4})" \
     --bind "x:execute-silent($self _ignore {1})+reload-sync(cat $cache)" \
-    --bind "p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)" \
-    --bind "r:execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" || true
+    --bind "p:execute-silent($self _poll \$FZF_PORT >/dev/null 2>&1 &)"
 }
 
 case ${1:-} in

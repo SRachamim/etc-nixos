@@ -128,7 +128,8 @@ acceptance criteria. Keys are the review history's: `j`/`k`, `g`/`G`,
 `^d`/`^u`, `/` search, `v` preview, `r` refresh, `q` quit; `enter`/`o` open the
 work item, `p` its PR. `t` picks one of the item's type's states and sets it
 (ADO's refusal, such as a field the state requires, stays on screen until a
-key). It opens on the last rows and refreshes on open and
+key). `e` asks for the remaining and completed hours (`enter` on an empty
+answer keeps the value). It opens on the last rows and refreshes on open and
 every 30s while open; nothing polls while it's closed.
 
 ### Pull-based PR reviews (review-inbox)

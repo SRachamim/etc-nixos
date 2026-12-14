@@ -222,18 +222,41 @@ set_state() {
   fi
 }
 
+# e: edit Remaining and Completed Work; an empty answer keeps the value.
+edit_work() {
+  local id=$1 rem done_ new_rem new_done patch
+  read -r rem done_ < <(jq -r --argjson id "$id" '.items[] | select(.id == $id) | .fields
+    | [.["Microsoft.VSTS.Scheduling.RemainingWork"], .["Microsoft.VSTS.Scheduling.CompletedWork"]]
+    | map(if . == null then "-" elif . == floor then floor else . end) | @tsv' "$items")
+  printf '\033[1m#%s\033[0m %s\n' "$id" "$(jq -r --argjson id "$id" '.items[] | select(.id == $id) | .fields["System.Title"]' "$items")"
+  read -rp "Remaining hours [$rem]: " new_rem
+  read -rp "Completed hours [$done_]: " new_done
+  patch=$(jq -n --arg rem "$new_rem" --arg completed "$new_done" '
+    def num: test("^[0-9]+([.][0-9]+)?$");
+    if ($rem | length > 0 and (num | not)) or ($completed | length > 0 and (num | not)) then error("hours must be numbers")
+    else [ (if $rem | length > 0 then {op: "add", path: "/fields/Microsoft.VSTS.Scheduling.RemainingWork", value: ($rem | tonumber)} else empty end),
+           (if $completed | length > 0 then {op: "add", path: "/fields/Microsoft.VSTS.Scheduling.CompletedWork", value: ($completed | tonumber)} else empty end) ] end' 2>&1) || {
+    printf '\033[31m%s\033[0m (any key) ' "${patch##*: }"; read -rsn1; return 0; }
+  [ "$patch" != "[]" ] || return 0
+  if ! ado_patch "$api/_apis/wit/workitems/$id?api-version=7.1" <<<"$patch" >/dev/null; then
+    printf '\033[31m#%s: hours not saved\033[0m (any key) ' "$id"
+    read -rsn1
+  fi
+}
+
 # Normal mode's single-key actions.
-keys=j,k,g,G,d,u,q,o,p,t,r,v,/
+keys=j,k,g,G,d,u,q,o,p,t,e,r,v,/
 
 tui() {
   mkdir -p "$state_dir"
   dashboard_fzf \
-    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter/o work item · p PR · t state · r refresh · v preview · q quit' \
+    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter/o work item · p PR · t state · e hours · r refresh · v preview · q quit' \
     "execute-silent(open {2})" \
     --with-nth=6 \
     --bind "o:execute-silent(open {2})" \
     --bind "p:execute-silent($self _open {4})" \
-    --bind "t:execute($self _state {1} {3})+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)"
+    --bind "t:execute($self _state {1} {3})+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
+    --bind "e:execute($self _work {1})+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)"
 }
 
 case ${1:-} in
@@ -244,6 +267,7 @@ case ${1:-} in
   _pr) ado "$api/_apis/git/pullrequests/${2:?}?api-version=7.1" >"${3:?}/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
   _open) open_urls "${2:?}" ;;
   _state) set_state "${2:?}" "${3:?}" ;;
+  _work) edit_work "${2:?}" ;;
   _ticker) ticker "${2:?}" ;;
   _refresh) refresh "${2:?}" || true ;;
   _normal) normal_mode "${2:?}" ;;

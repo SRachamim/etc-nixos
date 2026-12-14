@@ -207,17 +207,33 @@ preview() {
   ' "$items"
 }
 
+# t: pick one of the type's states and set it. ADO's refusal (e.g. a
+# field the state requires) stays on screen until a key.
+set_state() {
+  local id=$1 type=$2 current state
+  current=$(jq -r --argjson id "$id" '.items[] | select(.id == $id) | .fields["System.State"]' "$items")
+  state=$(states "$type" |
+    jq -r --arg cur "$current" '.[] | select(.name != $cur and .category != "Removed") | "\(.name)\t\(.category)"' |
+    fzf --delimiter='\t' --accept-nth=1 --no-sort --layout=reverse --prompt="#$id $current → ") || return 0
+  if ! jq -n --arg s "$state" '[{op: "add", path: "/fields/System.State", value: $s}]' |
+    ado_patch "$api/_apis/wit/workitems/$id?api-version=7.1" >/dev/null; then
+    printf '\033[31m#%s → %s failed\033[0m (any key) ' "$id" "$state"
+    read -rsn1
+  fi
+}
+
 # Normal mode's single-key actions.
-keys=j,k,g,G,d,u,q,o,p,r,v,/
+keys=j,k,g,G,d,u,q,o,p,t,r,v,/
 
 tui() {
   mkdir -p "$state_dir"
   dashboard_fzf \
-    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter/o work item · p PR · r refresh · v preview · q quit' \
+    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter/o work item · p PR · t state · r refresh · v preview · q quit' \
     "execute-silent(open {2})" \
     --with-nth=6 \
     --bind "o:execute-silent(open {2})" \
-    --bind "p:execute-silent($self _open {4})"
+    --bind "p:execute-silent($self _open {4})" \
+    --bind "t:execute($self _state {1} {3})+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)"
 }
 
 case ${1:-} in
@@ -227,6 +243,7 @@ case ${1:-} in
   preview) preview "${2:?}" ;;
   _pr) ado "$api/_apis/git/pullrequests/${2:?}?api-version=7.1" >"${3:?}/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
   _open) open_urls "${2:?}" ;;
+  _state) set_state "${2:?}" "${3:?}" ;;
   _ticker) ticker "${2:?}" ;;
   _refresh) refresh "${2:?}" || true ;;
   _normal) normal_mode "${2:?}" ;;

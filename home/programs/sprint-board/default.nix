@@ -17,6 +17,7 @@ let
       SPRINT_BOARD_ADO_PROJECT = cfg.ado.project;
       SPRINT_BOARD_TEAM = cfg.team;
       SPRINT_BOARD_REPO = cfg.repoPath;
+      SPRINT_BOARD_STATE_ORDER = lib.concatStringsSep "\n" cfg.stateOrder;
     };
     # ../lib/ado.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
@@ -36,6 +37,12 @@ in
       type = types.str;
       default = "Carbon";
       description = "ADO team whose current iteration (@CurrentIteration) the board lists.";
+    };
+
+    stateOrder = mkOption {
+      type = types.listOf types.str;
+      default = [ "New" "ReOpened" "Active" "Code Review" "Stabilizing" "Triaged" "Blocked" "To Remove Suppression" "Resolved" "Deployed" "Closed" ];
+      description = "Row order by state, in the order work flows; states not listed follow, by category (proposed, in progress, resolved, completed). Within a state, rows go by priority, then oldest first.";
     };
 
     repoPath = mkOption {

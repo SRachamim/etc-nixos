@@ -15,11 +15,19 @@
 # carbon/task/<id>-<slug>...).
 #
 # Rows are the items assigned to the user (@Me) in SPRINT_BOARD_TEAM's
-# current iteration, in progress first, then proposed, resolved and
-# completed (the states' categories, so custom states sort too), then by
-# state and priority. Row
-# fields (tab-separated): id, work item URL, type, first linked PR URL or
-# "-", state category, then the visible column.
+# current iteration, in the order work flows: by state as listed in
+# SPRINT_BOARD_STATE_ORDER (other states after, by category), then
+# priority, then oldest first. NEXT says what the item waits for; a ▶
+# marks the ones nothing blocks the user on:
+#   ▶ triage     New or ReOpened
+#   ▶ ready      proposed, every predecessor done
+#   ▶ unblocked  Blocked, but every predecessor is done
+#   ▶ fix PR     a reviewer rejected or waits for the author
+#   ▶ doing      in progress, no predecessor open, no PR in review
+#   ⏳ review     an active PR waits for reviewers
+#   ⏸ #<id>      a predecessor still open (⏸ blocked: Blocked, no links)
+# Row fields (tab-separated): id, work item URL, type, first linked PR
+# URL or "-", state category, yes/no (▶), then the visible column.
 
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/sprint-board
 cache=$state_dir/rows.tsv
@@ -43,14 +51,16 @@ header() {
       def c($code): "\u001b[\($code)m\(.)\u001b[0m";
       (.attributes.finishDate | sub("Z$"; "") | strptime("%Y-%m-%dT%H:%M:%S") | mktime) as $end
       | ((($end - $now) / 86400) | ceil + 1) as $left
-      | ($rows | split("\n") | map(select(length > 0) | split("\t")[4])) as $r
+      | ($rows | split("\n") | map(select(length > 0) | split("\t"))) as $r
+      | ([$r[] | select(.[5] == "yes")] | length) as $act
       | "\("◆" | c("36;1")) \(.name | c("1")) · \(if $left > 0 then "\($left) day\(if $left == 1 then "" else "s" end) left" else "ended" | c("31") end)"
-        + " · \([$r[] | select(. == "Resolved" or . == "Completed")] | length)/\($r | length) done"' "$sprint" | tr -d '\n'
+        + " · \([$r[] | select(.[4] == "Resolved" or .[4] == "Completed")] | length)/\($r | length) done"
+        + (if $act > 0 then " · \("▶ \($act) unblocked" | c("33;1"))" else "" end)' "$sprint" | tr -d '\n'
   else
     printf '\033[31m○\033[0m no current sprint for team %s' "$team"
   fi
   rows_age
-  printf '\n\033[2m   %-13s  %-6s  %-6s  %-2s  %-56s  %-5s  %-2s  %s\033[0m\n' STATE ID TYPE PRI TITLE LEFT WT "PRS · AGENT"
+  printf '\n\033[2m   %-11s  %-13s  %-6s  %-3s  %-6s  %-48s  %-4s  %-2s  %s\033[0m\n' STATE NEXT ID PRI TYPE TITLE LEFT WT "PRS · AGENT"
 }
 
 # Internal: the windows working on sprint items, <id> TAB <target> TAB
@@ -131,8 +141,8 @@ rows() {
     # shellcheck disable=SC2016 # $expand is the API's parameter name
     BATCH_EXTRA='{"$expand": "relations"}' batch "${ids[@]}" >"$tmp/mine.json"
 
-    # Parents and children, for their titles and states.
-    mapfile -t related < <(jq -r '[.[].relations[]? | select(.rel | test("Hierarchy")) | .url | split("/") | last] | unique[]' "$tmp/mine.json")
+    # Parents, children and predecessors, for their titles and states.
+    mapfile -t related < <(jq -r '[.[].relations[]? | select(.rel | test("Hierarchy|Dependency-Reverse")) | .url | split("/") | last] | unique[]' "$tmp/mine.json")
     if [ "${#related[@]}" -gt 0 ]; then
       BATCH_EXTRA='{"fields": ["System.Id", "System.Title", "System.State", "System.WorkItemType", "System.AssignedTo", "Microsoft.VSTS.Scheduling.RemainingWork"]}' \
         batch "${related[@]}" >"$tmp/related.json"
@@ -156,7 +166,7 @@ rows() {
       '{items: $mine[0], related: $related[0], prs: $prs[0], states: $states[0]}' >"$tmp/items.json"
   fi
 
-  jq -r --arg org "$org" --rawfile agents <(agent_windows) --rawfile worktrees <(worktrees) '
+  jq -r --arg org "$org" --arg order "$SPRINT_BOARD_STATE_ORDER" --rawfile agents <(agent_windows) --rawfile worktrees <(worktrees) '
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def c($code): "\u001b[\($code)m\(.)\u001b[0m";
     def hours: if . == floor then floor else . end;
@@ -166,14 +176,31 @@ rows() {
     | ($worktrees | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $wt
     | ($agents | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[2] // "")}) | from_entries) as $agent
     | (.prs | map({key: (.pullRequestId | tostring), value: .}) | from_entries) as $prs
-    | {"InProgress": 0, "Proposed": 1, "Resolved": 2, "Completed": 3} as $rank
-    | [.items[] | .fields as $f
+    | {"Proposed": 0, "InProgress": 1, "Resolved": 2, "Completed": 3} as $rank
+    | ($order | split("\n") | map(select(length > 0))) as $order
+    | (.related | map({key: (.id | tostring), value: .fields}) | from_entries) as $rel
+    | def category($f): first(($states[$f["System.WorkItemType"]] // [])[] | select(.name == $f["System.State"])).category // "-";
+    [.items[] | .fields as $f
       | ($states[$f["System.WorkItemType"]] // []) as $s
-      | ($s | map(.name) | index($f["System.State"]) // 99) as $order
       | (first($s[] | select(.name == $f["System.State"])) // {}) as $state
+      | ($order | index($f["System.State"]) // (100 + ($rank[$state.category] // 9))) as $stateKey
+      | [.relations[]? | select(.attributes.name == "Predecessor") | .url | split("/") | last] as $preds
+      | [$preds[] | select($rel[.] == null or (category($rel[.]) | IN("Resolved", "Completed", "Removed") | not))] as $open
       | [.relations[]? | select(.attributes.name == "Pull Request") | .url | split("%2f") | last | $prs[.] // empty] as $linked
       | ($f["Microsoft.VSTS.Common.Priority"] // 99) as $pri
-      | { key: [$rank[$state.category] // 9, $order, $pri, .id],
+      | ([$linked[] | select(.status == "active" and (.isDraft | not))]) as $review
+      | (if ($state.category // "") | IN("Resolved", "Completed", "Removed") then {}
+         elif $f["System.State"] | IN("New", "ReOpened") then {act: true, text: "▶ triage", c: "33;1"}
+         elif ($open | length) > 0 then {text: "⏸ #\($open[0])\(if ($open | length) > 1 then " +\(($open | length) - 1)" else "" end)", c: "2"}
+         elif $f["System.State"] == "Blocked" then
+           (if ($preds | length) > 0 then {act: true, text: "▶ unblocked", c: "32;1"} else {text: "⏸ blocked", c: "2"} end)
+         elif any($review[]; any(.reviewers[]?; .vote == -5 or .vote == -10)) then {act: true, text: "▶ fix PR", c: "33;1"}
+         elif ($review | length) > 0 then {text: "⏳ review", c: "36"}
+         elif $state.category == "Proposed" then {act: true, text: "▶ ready", c: "32;1"}
+         else {act: true, text: "▶ doing", c: "36;1"} end) as $next
+      | { key: [$stateKey, $pri, $f["System.CreatedDate"]],
+          act: (if $next.act then "yes" else "no" end),
+          next: (($next.text // "") | pad(13) | c($next.c // "0")),
           id, type: $f["System.WorkItemType"],
           url: "https://dev.azure.com/\($org)/_workitems/edit/\(.id)",
           pr: ($linked | map(select(.status == "active")) + $linked | first
@@ -198,13 +225,14 @@ rows() {
             | join(" ") + " " * ([5 - ([length * 2 - 1, 0] | max), 0] | max)) }]
     | sort_by(.key)[]
     | (.color | rgb) as $rgb
-    | [ .id, .url, .type, .pr, .category,
-        ([ (.glyph | c($rgb)) + " " + (.state | pad(11) | c($rgb)),
+    | [ .id, .url, .type, .pr, .category, .act,
+        ([ (.glyph | c($rgb)) + " " + (.state | pad(9) | c($rgb)),
+           .next,
            (.id | tostring | pad(6) | c("1")),
+           .pri + "  ",
            (.type | pad(6) | c("2")),
-           .pri + " ",
-           (.title | pad(56)),
-           (.left | pad(5)),
+           (.title | pad(48)),
+           (.left | pad(4)),
            .wt + " ",
            .prs, .agent ] | join("  ")) ]
     | map(tostring) | join("\t")' "$tmp/items.json" >"$tmp/rows"
@@ -230,7 +258,8 @@ preview() {
     def linked($rels; $name): [$rels[] | select(.attributes.name == $name) | .url | split("/") | last];
     def status: if .status == "completed" then "merged" | c("35") elif .status == "abandoned" then "abandoned" | c("90")
       elif .isDraft then "draft" | c("2") else "active" | c("36") end;
-    (.related | map({key: (.id | tostring), value: .fields}) | from_entries) as $rel
+    .states as $states
+    | (.related | map({key: (.id | tostring), value: .fields}) | from_entries) as $rel
     | (.prs | map({key: (.pullRequestId | tostring), value: .}) | from_entries) as $prs
     | (.items[] | select(.id == $id)) as $wi | $wi.fields as $f
     | ($wi.relations // []) as $rels
@@ -239,6 +268,13 @@ preview() {
     "\("Work" | dim)      \($f["Microsoft.VSTS.Scheduling.RemainingWork"] | hours)h left · \($f["Microsoft.VSTS.Scheduling.CompletedWork"] | hours)h done",
     (linked($rels; "Parent")[] | . as $p | "\("Parent" | dim)    #\($p) \($rel[$p]["System.Title"] // "?") \("(\($rel[$p]["System.State"] // "?"))" | dim)"),
     (if $f["System.Tags"] then "\("Tags" | dim)      \($f["System.Tags"])" else empty end),
+    (linked($rels; "Predecessor") as $preds | if ($preds | length) > 0 then
+      "", ("Predecessors (\($preds | length))" | h),
+      ($preds[] | $rel[.] as $p
+        | ($p["System.State"] // "?") as $st
+        | (first(($states[$p["System.WorkItemType"] // ""] // [])[] | select(.name == $st)).category // "") as $cat
+        | "  \($st | .[0:11] | . + " " * (11 - length) | if $cat | IN("Resolved", "Completed", "Removed") then c("32") else c("33;1") end)  #\(.)  \($p["System.Title"] // "?" | .[0:50])  \(($p["System.AssignedTo"].displayName // "unassigned") | dim)")
+      else empty end),
     (linked($rels; "Child") as $kids | if ($kids | length) > 0 then
       "", ("Children (\($kids | length))" | h),
       ($kids[] | $rel[.] as $k
@@ -338,7 +374,7 @@ tui() {
   dashboard_fzf \
     'j/k move · g/G top/bottom · ^d/^u half page · / search · enter agent or item · o work item · p PR · a start agent · t state · e hours · r refresh · v preview · q quit' \
     "execute-silent($self _focus {1} {2})+abort" \
-    --with-nth=6 \
+    --with-nth=7 \
     --bind "o:execute-silent(open {2})" \
     --bind "a:execute-silent($self _agent {1} {3})+abort" \
     --bind "p:execute-silent($self _open {4})" \

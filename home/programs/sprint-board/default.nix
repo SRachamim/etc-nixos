@@ -1,0 +1,48 @@
+# sprint-board: an fzf TUI over my work items in the team's current ADO
+# sprint (tmux prefix S), on demand: it refreshes while open and has no
+# background poller. Built on the dashboard frame shared with
+# review-inbox's history (../lib).
+{ config, pkgs, lib, ... }:
+let
+  cfg = config.programs.sprint-board;
+  inherit (lib) mkOption types;
+
+  withLibs = libs: file: lib.concatMapStrings (l: builtins.readFile l + "\n") libs + builtins.readFile file;
+
+  board = pkgs.writeShellApplication {
+    name = "sprint-board";
+    runtimeInputs = with pkgs; [ coreutils curl findutils fzf jq ];
+    runtimeEnv = {
+      SPRINT_BOARD_ADO_ORG = cfg.ado.organization;
+      SPRINT_BOARD_ADO_PROJECT = cfg.ado.project;
+      SPRINT_BOARD_TEAM = cfg.team;
+    };
+    # ../lib/ado.sh sources ~/.secrets for the ADO token.
+    excludeShellChecks = [ "SC1090" ];
+    text = withLibs [ ../lib/ado.sh ../lib/fzf-dashboard.sh ] ./board.sh;
+  };
+in
+{
+  options.programs.sprint-board = {
+    enable = lib.mkEnableOption "sprint-board, a TUI over your work items in the current ADO sprint";
+
+    ado = {
+      organization = mkOption { type = types.str; default = "FundGuard"; };
+      project = mkOption { type = types.str; default = "FundGuard"; };
+    };
+
+    team = mkOption {
+      type = types.str;
+      default = "Carbon";
+      description = "ADO team whose current iteration (@CurrentIteration) the board lists.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    home.packages = [ board ];
+    programs.tmux.extraConfig = ''
+      # --- sprint-board ---
+      bind S display-popup -E -w 90% -h 80% "sprint-board"
+    '';
+  };
+}

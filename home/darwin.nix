@@ -69,6 +69,9 @@ in
   # Pull-based PR reviews: home/programs/review-inbox/.
   programs.review-inbox.enable = true;
 
+  # My current ADO sprint: home/programs/sprint-board/.
+  programs.sprint-board.enable = true;
+
   programs.ghostty = {
     enable = true;
     package = null;

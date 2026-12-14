@@ -1,0 +1,234 @@
+# sprint-board: an fzf TUI over the user's work items in their team's
+# current sprint (tmux: prefix S). Same frame as review-inbox's history
+# (../lib/fzf-dashboard.sh).
+#
+#   sprint-board                  the TUI
+#   sprint-board rows             rebuild the rows (cached for the next start)
+#   sprint-board header           the sprint line and column titles
+#   sprint-board preview <id>     one item, from the last rows' JSON
+#
+# Rows are the items assigned to the user (@Me) in SPRINT_BOARD_TEAM's
+# current iteration, in progress first, then proposed, resolved and
+# completed (the states' categories, so custom states sort too). Row
+# fields (tab-separated): id, work item URL, type, first linked PR URL or
+# "-", state category, then the visible column.
+
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/sprint-board
+cache=$state_dir/rows.tsv
+items=$state_dir/items.json   # the last rows' items, related items, PRs, states
+sprint=$state_dir/sprint.json # the current iteration
+refreshing=$state_dir/refreshing # PID of the refresh rebuilding the cache
+self=$0
+org=$SPRINT_BOARD_ADO_ORG
+project=$SPRINT_BOARD_ADO_PROJECT
+team=$SPRINT_BOARD_TEAM
+ADO_ORG=$org
+ADO_STATE_DIR=$state_dir
+api=https://dev.azure.com/$org
+
+uri() { jq -rn --arg s "$1" '$s | @uri'; }
+
+# ◆ 12-B-26 · 6 days left · 3/13 done · rows from 10:42
+header() {
+  if [ -s "$sprint" ] && [ "$(jq -r '.name // ""' "$sprint")" != "" ]; then
+    jq -r --argjson now "$(date +%s)" --rawfile rows <(cat "$cache" 2>/dev/null || true) '
+      def c($code): "\u001b[\($code)m\(.)\u001b[0m";
+      (.attributes.finishDate | sub("Z$"; "") | strptime("%Y-%m-%dT%H:%M:%S") | mktime) as $end
+      | ((($end - $now) / 86400) | ceil + 1) as $left
+      | ($rows | split("\n") | map(select(length > 0) | split("\t")[4])) as $r
+      | "\("◆" | c("36;1")) \(.name | c("1")) · \(if $left > 0 then "\($left) day\(if $left == 1 then "" else "s" end) left" else "ended" | c("31") end)"
+        + " · \([$r[] | select(. == "Resolved" or . == "Completed")] | length)/\($r | length) done"' "$sprint" | tr -d '\n'
+  else
+    printf '\033[31m○\033[0m no current sprint for team %s' "$team"
+  fi
+  rows_age
+  printf '\n\033[2m   %-13s  %-6s  %-6s  %-60s  %-5s  %s\033[0m\n' STATE ID TYPE TITLE LEFT PRS
+}
+
+# Internal: POST a JSON body (stdin) to <url>.
+post() { ado "$1" -X POST -H 'Content-Type: application/json' -d @-; }
+
+# Internal: work items <ids...> as one JSON array, 200 per request (the
+# batch API's limit); extra jq object fields (e.g. relations) via $BATCH.
+batch() {
+  printf '%s\n' "$@" | xargs -n200 | while read -r chunk; do
+    # shellcheck disable=SC2086 # chunk is a space-separated id list
+    jq -n --args '{ids: ($ARGS.positional | map(tonumber))} + (env.BATCH_EXTRA | fromjson)' $chunk |
+      post "$api/_apis/wit/workitemsbatch?api-version=7.1" | jq '.value'
+  done | jq -s 'add // []'
+}
+
+# Internal: the states of work item type <type> (name, category, color),
+# cached: they change only with the process template.
+states() {
+  local file
+  file=$state_dir/states/$(tr ' /' '__' <<<"$1").json
+  if [ ! -s "$file" ]; then
+    mkdir -p "${file%/*}"
+    ado "$api/$(uri "$project")/_apis/wit/workitemtypes/$(uri "$1")/states?api-version=7.1-preview.1" |
+      jq '.value' >"$file.tmp" && mv "$file.tmp" "$file"
+  fi
+  cat "$file"
+}
+
+rows() {
+  local tmp base wiql ids related
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064 # expand now: tmp is local
+  trap "rm -rf '$tmp'" EXIT
+  mkdir -p "$state_dir" "$tmp/pr"
+  base="$api/$(uri "$project")/$(uri "$team")"
+
+  ado "$base/_apis/work/teamsettings/iterations?\$timeframe=current&api-version=7.1" |
+    jq '.value[0] // {}' >"$tmp/sprint.json"
+  mv "$tmp/sprint.json" "$sprint"
+
+  # @CurrentIteration resolves against the team in the URL. A failed
+  # query keeps the old rows rather than emptying them.
+  wiql=$(jq -n '{query: "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me AND [System.IterationPath] = @CurrentIteration AND [System.State] <> '"'"'Removed'"'"'"}' |
+    post "$base/_apis/wit/wiql?api-version=7.1")
+  mapfile -t ids < <(jq -r '.workItems[].id' <<<"$wiql")
+  if [ "${#ids[@]}" -eq 0 ]; then
+    echo '{"items": [], "related": [], "prs": [], "states": {}}' >"$tmp/items.json"
+  else
+    # shellcheck disable=SC2016 # $expand is the API's parameter name
+    BATCH_EXTRA='{"$expand": "relations"}' batch "${ids[@]}" >"$tmp/mine.json"
+
+    # Parents and children, for their titles and states.
+    mapfile -t related < <(jq -r '[.[].relations[]? | select(.rel | test("Hierarchy")) | .url | split("/") | last] | unique[]' "$tmp/mine.json")
+    if [ "${#related[@]}" -gt 0 ]; then
+      BATCH_EXTRA='{"fields": ["System.Id", "System.Title", "System.State", "System.WorkItemType", "System.AssignedTo", "Microsoft.VSTS.Scheduling.RemainingWork"]}' \
+        batch "${related[@]}" >"$tmp/related.json"
+    else
+      echo '[]' >"$tmp/related.json"
+    fi
+
+    # Linked PRs: vstfs:///Git/PullRequestId/<project>%2f<repo>%2f<id>.
+    # Parallel fetches each write their own file (see review-inbox rows).
+    jq -r '.[].relations[]? | select(.attributes.name == "Pull Request") | .url | split("%2f") | last' "$tmp/mine.json" |
+      sort -u | xargs -r -P8 -I{} "$self" _pr {} "$tmp/pr"
+    find "$tmp/pr" -name '*.json' -size +0 -exec cat {} + | jq -s . >"$tmp/prs.json"
+
+    jq -r '.[].fields["System.WorkItemType"]' "$tmp/mine.json" "$tmp/related.json" | sort -u |
+      while read -r type; do
+        jq -n --arg t "$type" --argjson s "$(states "$type")" '{($t): $s}'
+      done | jq -s 'add // {}' >"$tmp/states.json"
+
+    jq -n --slurpfile mine "$tmp/mine.json" --slurpfile related "$tmp/related.json" \
+      --slurpfile prs "$tmp/prs.json" --slurpfile states "$tmp/states.json" \
+      '{items: $mine[0], related: $related[0], prs: $prs[0], states: $states[0]}' >"$tmp/items.json"
+  fi
+
+  jq -r --arg org "$org" '
+    def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
+    def c($code): "\u001b[\($code)m\(.)\u001b[0m";
+    def hours: if . == floor then floor else . end;
+    def rgb: "38;2;" + ([.[0:2], .[2:4], .[4:6]] | map(ascii_downcase | explode
+      | map(if . >= 97 then . - 87 else . - 48 end) | .[0] * 16 + .[1] | tostring) | join(";"));
+    .states as $states
+    | (.prs | map({key: (.pullRequestId | tostring), value: .}) | from_entries) as $prs
+    | {"InProgress": 0, "Proposed": 1, "Resolved": 2, "Completed": 3} as $rank
+    | [.items[] | .fields as $f
+      | ($states[$f["System.WorkItemType"]] // []) as $s
+      | ($s | map(.name) | index($f["System.State"]) // 99) as $order
+      | (first($s[] | select(.name == $f["System.State"])) // {}) as $state
+      | [.relations[]? | select(.attributes.name == "Pull Request") | .url | split("%2f") | last | $prs[.] // empty] as $linked
+      | { key: [$rank[$state.category] // 9, $order, .id],
+          id, type: $f["System.WorkItemType"],
+          url: "https://dev.azure.com/\($org)/_workitems/edit/\(.id)",
+          pr: ($linked | map(select(.status == "active")) + $linked | first
+               | if . then "\(.repository.webUrl)/pullrequest/\(.pullRequestId)" else "-" end),
+          glyph: ({"InProgress": "▶", "Proposed": "○", "Resolved": "✓", "Completed": "✔"}[$state.category] // "·"),
+          state: $f["System.State"], category: ($state.category // "-"), color: ($state.color // "b2b2b2"),
+          title: $f["System.Title"],
+          left: ($f["Microsoft.VSTS.Scheduling.RemainingWork"] | if . == null then "–" else "\(hours)h" end),
+          prs: ($linked | map(
+            if .status == "completed" then "✓" | c("35")
+            elif .status == "abandoned" then "✗" | c("90")
+            elif .isDraft then "○" | c("2")
+            elif any(.reviewers[]?; .vote == -10) then "●" | c("31")
+            elif any(.reviewers[]?; .vote == -5) then "●" | c("33")
+            else "●" | c("36") end) | join(" ")) }]
+    | sort_by(.key)[]
+    | (.color | rgb) as $rgb
+    | [ .id, .url, .type, .pr, .category,
+        ([ (.glyph | c($rgb)) + " " + (.state | pad(11) | c($rgb)),
+           (.id | tostring | pad(6) | c("1")),
+           (.type | pad(6) | c("2")),
+           (.title | pad(60)),
+           (.left | pad(5)),
+           .prs ] | join("  ")) ]
+    | map(tostring) | join("\t")' "$tmp/items.json" >"$tmp/rows"
+
+  mv "$tmp/items.json" "$items"
+  swap_cache "$tmp/rows"
+}
+
+# One item from the last rows' JSON: no network, so moving the cursor
+# stays instant.
+preview() {
+  [ -s "$items" ] || { echo "No rows yet"; return; }
+  jq -r --argjson id "$1" '
+    def c($code): "\u001b[\($code)m\(.)\u001b[0m";
+    def dim: c("2");
+    def h: c("1;4");
+    def hours: if . == null then "–" elif . == floor then floor else . end;
+    def text: gsub("<br\\s*/?>|</p>|</div>|</li>|</h[1-6]>"; "\n"; "i") | gsub("<li[^>]*>"; "• "; "i")
+      | gsub("<[^>]+>"; "") | gsub("&nbsp;"; " ") | gsub("&lt;"; "<") | gsub("&gt;"; ">")
+      | gsub("&quot;"; "\"") | gsub("&#39;"; "'\''") | gsub("&amp;"; "&")
+      | split("\n") | map(sub("\\s+$"; "")) | map(select(length > 0));
+    def vote: {"10": "✓" | c("32"), "5": "✓" | c("32"), "-5": "⏳" | c("33"), "-10": "✗" | c("31")}[tostring] // empty;
+    def linked($rels; $name): [$rels[] | select(.attributes.name == $name) | .url | split("/") | last];
+    def status: if .status == "completed" then "merged" | c("35") elif .status == "abandoned" then "abandoned" | c("90")
+      elif .isDraft then "draft" | c("2") else "active" | c("36") end;
+    (.related | map({key: (.id | tostring), value: .fields}) | from_entries) as $rel
+    | (.prs | map({key: (.pullRequestId | tostring), value: .}) | from_entries) as $prs
+    | (.items[] | select(.id == $id)) as $wi | $wi.fields as $f
+    | ($wi.relations // []) as $rels
+    | ($f["System.Title"] | c("1")),
+    "\($f["System.WorkItemType"]) · \($f["System.State"] | c("1")) · #\($id)\(if $f["Microsoft.VSTS.Common.Priority"] then " · P\($f["Microsoft.VSTS.Common.Priority"])" else "" end)",
+    "\("Work" | dim)      \($f["Microsoft.VSTS.Scheduling.RemainingWork"] | hours)h left · \($f["Microsoft.VSTS.Scheduling.CompletedWork"] | hours)h done",
+    (linked($rels; "Parent")[] | . as $p | "\("Parent" | dim)    #\($p) \($rel[$p]["System.Title"] // "?") \("(\($rel[$p]["System.State"] // "?"))" | dim)"),
+    (if $f["System.Tags"] then "\("Tags" | dim)      \($f["System.Tags"])" else empty end),
+    (linked($rels; "Child") as $kids | if ($kids | length) > 0 then
+      "", ("Children (\($kids | length))" | h),
+      ($kids[] | $rel[.] as $k
+        | "  \(($k["System.State"] // "?") | .[0:11] | . + " " * (11 - length))  #\(.)  \($k["System.Title"] // "?" | .[0:50])  \(($k["System.AssignedTo"].displayName // "unassigned") | dim)\(if $k["Microsoft.VSTS.Scheduling.RemainingWork"] then  " · \($k["Microsoft.VSTS.Scheduling.RemainingWork"] | hours)h" | dim else "" end)")
+      else empty end),
+    ([$rels[] | select(.attributes.name == "Pull Request") | .url | split("%2f") | last | $prs[.] // empty] as $linked
+      | if ($linked | length) > 0 then
+        "", ("Pull requests" | h),
+        ($linked[] | "  !\(.pullRequestId)  \(status)  \(.title | .[0:56])  \([.reviewers[]? | vote] | join(""))")
+      else empty end),
+    (($f["System.Description"] // $f["Microsoft.VSTS.TCM.ReproSteps"] // "") | text
+      | if length > 0 then "", ("Description" | h), .[0:20][] else empty end),
+    (($f["Microsoft.VSTS.Common.AcceptanceCriteria"] // "") | text
+      | if length > 0 then "", ("Acceptance criteria" | h), .[0:15][] else empty end)
+  ' "$items"
+}
+
+# Normal mode's single-key actions.
+keys=j,k,g,G,d,u,q,o,p,r,v,/
+
+tui() {
+  mkdir -p "$state_dir"
+  dashboard_fzf \
+    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter/o work item · p PR · r refresh · v preview · q quit' \
+    "execute-silent(open {2})" \
+    --with-nth=6 \
+    --bind "o:execute-silent(open {2})" \
+    --bind "p:execute-silent($self _open {4})"
+}
+
+case ${1:-} in
+  "") tui ;;
+  rows) rows ;;
+  header) header ;;
+  preview) preview "${2:?}" ;;
+  _pr) ado "$api/_apis/git/pullrequests/${2:?}?api-version=7.1" >"${3:?}/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
+  _open) open_urls "${2:?}" ;;
+  _ticker) ticker "${2:?}" ;;
+  _refresh) refresh "${2:?}" || true ;;
+  _normal) normal_mode "${2:?}" ;;
+  *) echo "usage: sprint-board [rows|header|preview <id>]" >&2; exit 2 ;;
+esac

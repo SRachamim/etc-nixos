@@ -82,6 +82,7 @@
               ./home/programs/agents
               ./home/programs/workmux
               ./home/programs/review-inbox
+              ./home/programs/sprint-board
             ];
           };
         }
@@ -103,6 +104,7 @@
         ./home/programs/agents
         ./home/programs/workmux
         ./home/programs/review-inbox
+        ./home/programs/sprint-board
       ];
     };
   };

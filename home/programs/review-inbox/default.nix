@@ -178,6 +178,10 @@ in
         bind v display-popup -E -w 90% -h 80% "review-inbox history"
         # Reviews waiting for you (the list's ▶ rows); status-right shows it.
         set -g @review_inbox_status "#(${lib.getExe history} status)"
+        # Clicking it opens the list; any other status click keeps the
+        # default (select the clicked window).
+        bind -n MouseDown1Status if -F "#{==:#{mouse_status_range},reviews}" \
+          'display-popup -E -w 90% -h 80% "review-inbox history"' "switch-client -t ="
       '';
     }
 

@@ -317,7 +317,8 @@ status() {
   local n
   n=$(need_count)
   [ "$n" -gt 0 ] || return 0
-  printf '#[fg=yellow,bold]▶ %s review%s #[default]' "$n" "$([ "$n" = 1 ] || echo s)"
+  # range=user|reviews: a click opens the review list (tmux.conf binding).
+  printf '#[range=user|reviews]#[fg=yellow,bold]▶ %s review%s #[default]#[norange]' "$n" "$([ "$n" = 1 ] || echo s)"
 }
 
 preview() {

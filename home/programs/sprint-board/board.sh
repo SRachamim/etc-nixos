@@ -60,7 +60,7 @@ header() {
     printf '\033[31m○\033[0m no current sprint for team %s' "$team"
   fi
   rows_age
-  printf '\n\033[2m   %-11s  %-13s  %-6s  %-3s  %-6s  %-48s  %-4s  %-2s  %s\033[0m\n' STATE NEXT ID PRI TYPE TITLE LEFT WT "PRS · AGENT"
+  printf '\n\033[2m   %-11s  %-13s  %-6s  %-3s  %-6s  %-48s  %-4s  %-2s  %-12s  %s\033[0m\n' STATE NEXT ID PRI TYPE TITLE LEFT WT PR AGENT
 }
 
 # Internal: the windows working on sprint items, <id> TAB <target> TAB
@@ -91,6 +91,18 @@ worktrees() {
 }
 
 agent_target() { agent_windows | awk -F'\t' -v id="$1" '$1 == id { t = $2 } END { print t }'; }
+
+# Internal: PR <id>'s JSON, plus .build: the latest SPRINT_BOARD_BUILD
+# run on its merge ref while the PR is active (null otherwise).
+pr_with_build() {
+  local pr build=null
+  pr=$(ado "$api/_apis/git/pullrequests/$1?api-version=7.1") || return 1
+  if [ "$(jq -r .status <<<"$pr")" = active ]; then
+    build=$(ado "$api/$(jq -r .repository.project.id <<<"$pr")/_apis/build/builds?branchName=refs/pull/$1/merge&queryOrder=queueTimeDescending&\$top=20&api-version=7.1" |
+      jq --arg d "$SPRINT_BOARD_BUILD" '[.value[] | select(.definition.name == $d)] | first') || build=null
+  fi
+  jq --argjson b "$build" '. + {build: $b}' <<<"$pr"
+}
 
 # Internal: POST a JSON body (stdin) to <url>.
 post() { ado "$1" -X POST -H 'Content-Type: application/json' -d @-; }
@@ -170,6 +182,16 @@ rows() {
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def c($code): "\u001b[\($code)m\(.)\u001b[0m";
     def hours: if . == floor then floor else . end;
+    def approvals: [.reviewers[]? | select(.isRequired)] as $req
+      | if any(.reviewers[]?; .vote == -10) then {t: "✗", c: "31;1"}
+        elif any(.reviewers[]?; .vote == -5) then {t: "↩", c: "33;1"}
+        elif ($req | length) > 0 then ([$req[] | select(.vote >= 5)] | length) as $ok
+          | {t: "\($ok)/\($req | length)", c: (if $ok == ($req | length) then "32" elif $ok > 0 then "33" else "2" end)}
+        else ([.reviewers[]? | select(.vote >= 5)] | length) as $ok | {t: "\($ok)✓", c: (if $ok > 0 then "32" else "2" end)} end;
+    def build: if .build == null then empty
+      elif .build.status != "completed" then {t: "⟳", c: "33;1"}
+      else {"succeeded": {t: "✔", c: "32"}, "failed": {t: "✘", c: "31;1"}, "partiallySucceeded": {t: "◑", c: "33"},
+            "canceled": {t: "⊘", c: "2"}}[.build.result] // {t: "?", c: "2"} end;
     def rgb: "38;2;" + ([.[0:2], .[2:4], .[4:6]] | map(ascii_downcase | explode
       | map(if . >= 97 then . - 87 else . - 48 end) | .[0] * 16 + .[1] | tostring) | join(";"));
     .states as $states
@@ -195,6 +217,7 @@ rows() {
          elif $f["System.State"] == "Blocked" then
            (if ($preds | length) > 0 then {act: true, text: "▶ unblocked", c: "32;1"} else {text: "⏸ blocked", c: "2"} end)
          elif any($review[]; any(.reviewers[]?; .vote == -5 or .vote == -10)) then {act: true, text: "▶ fix PR", c: "33;1"}
+         elif any($linked[]; .status == "active" and .build.status == "completed" and .build.result == "failed") then {act: true, text: "▶ fix build", c: "31;1"}
          elif ($review | length) > 0 then {text: "⏳ review", c: "36"}
          elif $state.category == "Proposed" then {act: true, text: "▶ ready", c: "32;1"}
          else {act: true, text: "▶ doing", c: "36;1"} end) as $next
@@ -214,15 +237,17 @@ rows() {
           agent: ((.id | tostring) as $i | if $agent | has($i) then
             {"󰔠": "󰔠 working" | c("33"), "󰀪": "󰀪 waiting" | c("33;1"), "󰄴": "󰄴 done" | c("32")}[$agent[$i]] // "open"
             else "" end),
-          prs: ($linked | map(
-            if .status == "completed" then "✓" | c("35")
-            elif .status == "abandoned" then "✗" | c("90")
-            elif .isDraft then "○" | c("2")
-            elif any(.reviewers[]?; .vote == -10) then "●" | c("31")
-            elif any(.reviewers[]?; .vote == -5) then "●" | c("33")
-            else "●" | c("36") end)
-            # Padded to 5 columns by glyph width, ignoring the escapes.
-            | join(" ") + " " * ([5 - ([length * 2 - 1, 0] | max), 0] | max)) }]
+          # The PR (an active one first): state, required approvals, build.
+          prs: (($linked | map(select(.status == "active")) + $linked | first) as $p
+            | if $p == null then [] else
+                (if $p.status == "completed" then [{t: "✓ merged", c: "35"}]
+                 elif $p.status == "abandoned" then [{t: "✗ abandoned", c: "90"}]
+                 else [(if $p.isDraft then {t: "○", c: "2"} else {t: "●", c: "36"} end), ($p | approvals), ($p | build)] end)
+                + (if ($linked | length) > 1 then [{t: "+\(($linked | length) - 1)", c: "2"}] else [] end) end
+            # Padded to 12 columns by the text, ignoring the escapes.
+            | (map(.t) | join(" ") | length) as $w
+            | (map(.t as $t | .c as $k | $t | c($k)) | join(" "))
+              + " " * ([12 - $w, 0] | max)) }]
     | sort_by(.key)[]
     | (.color | rgb) as $rgb
     | [ .id, .url, .type, .pr, .category, .act,
@@ -255,6 +280,17 @@ preview() {
       | gsub("&quot;"; "\"") | gsub("&#39;"; "'\''") | gsub("&amp;"; "&")
       | split("\n") | map(sub("\\s+$"; "")) | map(select(length > 0));
     def vote: {"10": "✓" | c("32"), "5": "✓" | c("32"), "-5": "⏳" | c("33"), "-10": "✗" | c("31")}[tostring] // empty;
+    def approvals: [.reviewers[]? | select(.isRequired)] as $req
+      | if any(.reviewers[]?; .vote == -10) then {t: "✗", c: "31;1"}
+        elif any(.reviewers[]?; .vote == -5) then {t: "↩", c: "33;1"}
+        elif ($req | length) > 0 then ([$req[] | select(.vote >= 5)] | length) as $ok
+          | {t: "\($ok)/\($req | length)", c: (if $ok == ($req | length) then "32" elif $ok > 0 then "33" else "2" end)}
+        else ([.reviewers[]? | select(.vote >= 5)] | length) as $ok | {t: "\($ok)✓", c: (if $ok > 0 then "32" else "2" end)} end;
+    def build: if .build == null then empty
+      elif .build.status != "completed" then {t: "⟳", c: "33;1"}
+      else {"succeeded": {t: "✔", c: "32"}, "failed": {t: "✘", c: "31;1"}, "partiallySucceeded": {t: "◑", c: "33"},
+            "canceled": {t: "⊘", c: "2"}}[.build.result] // {t: "?", c: "2"} end;
+
     def linked($rels; $name): [$rels[] | select(.attributes.name == $name) | .url | split("/") | last];
     def status: if .status == "completed" then "merged" | c("35") elif .status == "abandoned" then "abandoned" | c("90")
       elif .isDraft then "draft" | c("2") else "active" | c("36") end;
@@ -283,7 +319,12 @@ preview() {
     ([$rels[] | select(.attributes.name == "Pull Request") | .url | split("%2f") | last | $prs[.] // empty] as $linked
       | if ($linked | length) > 0 then
         "", ("Pull requests" | h),
-        ($linked[] | "  !\(.pullRequestId)  \(status)  \(.title | .[0:56])  \([.reviewers[]? | vote] | join(""))")
+        ($linked[]
+          | "  !\(.pullRequestId)  \(status)  \(.title | .[0:56])",
+            (if .status == "active" then
+              (approvals as $a | "    \("approvals" | dim) \($a.t | c($a.c))  \([.reviewers[]? | vote] | join(""))"),
+              (.build as $b | if $b then (build as $s | "    \($b.definition.name | dim) \($s.t | c($s.c)) \(if $b.status == "completed" then $b.result else $b.status end) · \($b.queueTime[5:16] | sub("T"; " "))") else empty end)
+            else empty end))
       else empty end),
     (($f["System.Description"] // $f["Microsoft.VSTS.TCM.ReproSteps"] // "") | text
       | if length > 0 then "", ("Description" | h), .[0:20][] else empty end),
@@ -387,7 +428,7 @@ case ${1:-} in
   rows) rows ;;
   header) header ;;
   preview) preview "${2:?}" ;;
-  _pr) ado "$api/_apis/git/pullrequests/${2:?}?api-version=7.1" >"${3:?}/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
+  _pr) pr_with_build "${2:?}" >"${3:?}/$2.json" 2>/dev/null || rm -f "$3/$2.json" ;;
   _open) open_urls "${2:?}" ;;
   _state) set_state "${2:?}" "${3:?}" ;;
   _work) edit_work "${2:?}" ;;

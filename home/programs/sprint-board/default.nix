@@ -17,6 +17,7 @@ let
       SPRINT_BOARD_ADO_PROJECT = cfg.ado.project;
       SPRINT_BOARD_TEAM = cfg.team;
       SPRINT_BOARD_REPO = cfg.repoPath;
+      SPRINT_BOARD_BUILD = cfg.buildPipeline;
       SPRINT_BOARD_STATE_ORDER = lib.concatStringsSep "\n" cfg.stateOrder;
     };
     # ../lib/ado.sh sources ~/.secrets for the ADO token.
@@ -43,6 +44,12 @@ in
       type = types.listOf types.str;
       default = [ "New" "ReOpened" "Active" "Code Review" "Stabilizing" "Triaged" "Blocked" "To Remove Suppression" "Resolved" "Deployed" "Closed" ];
       description = "Row order by state, in the order work flows; states not listed follow, by category (proposed, in progress, resolved, completed). Within a state, rows go by priority, then oldest first.";
+    };
+
+    buildPipeline = mkOption {
+      type = types.str;
+      default = "gated-common";
+      description = "Pipeline whose latest run on an active PR's merge ref the board shows as its build.";
     };
 
     repoPath = mkOption {

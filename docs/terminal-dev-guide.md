@@ -125,16 +125,19 @@ items are resolved or done, and how many nothing blocks you on (`▶ N
 unblocked`). NEXT says what an item waits for, with `▶` when it's on you:
 `▶ triage` (New, ReOpened), `▶ ready` (proposed, every predecessor done),
 `▶ unblocked` (Blocked, but every predecessor is done: update its state),
-`▶ fix PR` (a reviewer rejected or waits for you), `▶ doing` (in progress,
+`▶ fix PR` (a reviewer rejected or waits for you), `▶ fix build` (the PR's build failed), `▶ doing` (in progress,
 nothing open before it), else `⏳ review` (an active PR waits for reviewers)
 or `⏸ #<id>` (a predecessor still open; `⏸ blocked` for Blocked with no
 links). Columns: state, NEXT, ID, priority (P1 red, P2 yellow), type, title, remaining hours,
 a green branch mark when `repoPath` has a worktree on the item's branch (any
 `<prefix>/<id>-<slug>`),
-one dot per linked PR (cyan active, yellow waiting for the author, red
-rejected, dim draft, magenta `✓` merged) and the agent working on the item
+the PR (an active one first; `+N` for more): `●` active or `○` draft, required
+approvals (`2/4`; `↩` a reviewer waits for the author, `✗` rejected) and the
+latest `gated-common` build on its merge ref (`⟳` running, `✔`, `✘` failed,
+`◑` partly, `⊘` canceled; `programs.sprint-board.buildPipeline`), or
+`✓ merged`, and the agent working on the item
 (`working`, `waiting`, `done` or `open`). The preview shows work hours, parent,
-tags, predecessors (green when done), children, the worktree's branch and path, linked PRs with their votes, the description, the
+tags, predecessors (green when done), children, the worktree's branch and path, linked PRs with approvals, votes and build, the description, the
 acceptance criteria and the agent's last lines. Keys are the review history's: `j`/`k`, `g`/`G`,
 `^d`/`^u`, `/` search, `v` preview, `r` refresh, `q` quit; `enter` jumps to the
 item's agent (else opens the work item), `o` opens the work item, `p` its PR.

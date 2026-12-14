@@ -11,11 +11,12 @@ let
 
   board = pkgs.writeShellApplication {
     name = "sprint-board";
-    runtimeInputs = with pkgs; [ coreutils curl findutils fzf jq ];
+    runtimeInputs = with pkgs; [ coreutils curl findutils fzf gawk jq config.programs.tmux.package ];
     runtimeEnv = {
       SPRINT_BOARD_ADO_ORG = cfg.ado.organization;
       SPRINT_BOARD_ADO_PROJECT = cfg.ado.project;
       SPRINT_BOARD_TEAM = cfg.team;
+      SPRINT_BOARD_REPO = cfg.repoPath;
     };
     # ../lib/ado.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
@@ -35,6 +36,12 @@ in
       type = types.str;
       default = "Carbon";
       description = "ADO team whose current iteration (@CurrentIteration) the board lists.";
+    };
+
+    repoPath = mkOption {
+      type = types.str;
+      default = "/Volumes/Development/dev.azure.com/fundguard/fgrepo.git/develop";
+      description = "Checkout an agent started from the board (key a) runs in; its skill creates the item's worktree from there.";
     };
   };
 

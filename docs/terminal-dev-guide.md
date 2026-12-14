@@ -120,13 +120,18 @@ its own session.
 to you in the team's current iteration (`programs.sprint-board.team`, default
 `Carbon`), in progress first, then proposed, resolved and completed; states keep
 ADO's colours. The status line shows the sprint, the days left and how many
-items are resolved or done. Columns: state, ID, type, title, remaining hours and
+items are resolved or done. Columns: state, ID, type, title, remaining hours,
 one dot per linked PR (cyan active, yellow waiting for the author, red
-rejected, dim draft, magenta `✓` merged). The preview shows work hours, parent,
-tags, children, linked PRs with their votes, the description and the
-acceptance criteria. Keys are the review history's: `j`/`k`, `g`/`G`,
-`^d`/`^u`, `/` search, `v` preview, `r` refresh, `q` quit; `enter`/`o` open the
-work item, `p` its PR. `t` picks one of the item's type's states and sets it
+rejected, dim draft, magenta `✓` merged) and the agent working on the item
+(`working`, `waiting`, `done` or `open`). The preview shows work hours, parent,
+tags, children, linked PRs with their votes, the description, the
+acceptance criteria and the agent's last lines. Keys are the review history's: `j`/`k`, `g`/`G`,
+`^d`/`^u`, `/` search, `v` preview, `r` refresh, `q` quit; `enter` jumps to the
+item's agent (else opens the work item), `o` opens the work item, `p` its PR.
+`a` starts an agent: a window `wi-<id>` in the current session running
+`/deliver-feature-g <id>` (`/fix-bug-g` for bugs and escaped defects) in
+`programs.sprint-board.repoPath`; the skill then opens the item's worktree
+window, which `enter` and `a` prefer from then on. `t` picks one of the item's type's states and sets it
 (ADO's refusal, such as a field the state requires, stays on screen until a
 key). `e` asks for the remaining and completed hours (`enter` on an empty
 answer keeps the value). It opens on the last rows and refreshes on open and

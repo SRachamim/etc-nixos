@@ -7,6 +7,11 @@
 #   sprint-board header           the sprint line and column titles
 #   sprint-board preview <id>     one item, from the last rows' JSON
 #
+# An item's agent is the tmux window `wi-<id>` that `a` opens (claude
+# running /deliver-feature-g, or /fix-bug-g for bugs, in
+# SPRINT_BOARD_REPO), or the workmux window of its worktree, named after
+# the <id>-<slug> branch, which that skill opens.
+#
 # Rows are the items assigned to the user (@Me) in SPRINT_BOARD_TEAM's
 # current iteration, in progress first, then proposed, resolved and
 # completed (the states' categories, so custom states sort too). Row
@@ -42,8 +47,22 @@ header() {
     printf '\033[31m○\033[0m no current sprint for team %s' "$team"
   fi
   rows_age
-  printf '\n\033[2m   %-13s  %-6s  %-6s  %-60s  %-5s  %s\033[0m\n' STATE ID TYPE TITLE LEFT PRS
+  printf '\n\033[2m   %-13s  %-6s  %-6s  %-60s  %-5s  %s\033[0m\n' STATE ID TYPE TITLE LEFT "PRS · AGENT"
 }
+
+# Internal: the windows working on sprint items, <id> TAB <target> TAB
+# <workmux status glyph>; per item the worktree window comes last, so it
+# wins over the launcher.
+agent_windows() {
+  tmux list-windows -a -F '#{session_name}:#{window_index}	#W	#{@workmux_status}' 2>/dev/null |
+    awk -F'\t' -v OFS='\t' '
+      { g = $3; gsub(/#\[[^]]*\]/, "", g) }
+      $2 ~ /^wi-[0-9]+$/ { print substr($2, 4), $1, g, 0; next }
+      match($2, /[0-9]+-/) { print substr($2, RSTART, RLENGTH - 1), $1, g, 1 }' |
+    sort -t$'\t' -k1,1 -k4,4n | cut -f1-3
+}
+
+agent_target() { agent_windows | awk -F'\t' -v id="$1" '$1 == id { t = $2 } END { print t }'; }
 
 # Internal: POST a JSON body (stdin) to <url>.
 post() { ado "$1" -X POST -H 'Content-Type: application/json' -d @-; }
@@ -119,13 +138,14 @@ rows() {
       '{items: $mine[0], related: $related[0], prs: $prs[0], states: $states[0]}' >"$tmp/items.json"
   fi
 
-  jq -r --arg org "$org" '
+  jq -r --arg org "$org" --rawfile agents <(agent_windows) '
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def c($code): "\u001b[\($code)m\(.)\u001b[0m";
     def hours: if . == floor then floor else . end;
     def rgb: "38;2;" + ([.[0:2], .[2:4], .[4:6]] | map(ascii_downcase | explode
       | map(if . >= 97 then . - 87 else . - 48 end) | .[0] * 16 + .[1] | tostring) | join(";"));
     .states as $states
+    | ($agents | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[2] // "")}) | from_entries) as $agent
     | (.prs | map({key: (.pullRequestId | tostring), value: .}) | from_entries) as $prs
     | {"InProgress": 0, "Proposed": 1, "Resolved": 2, "Completed": 3} as $rank
     | [.items[] | .fields as $f
@@ -142,13 +162,18 @@ rows() {
           state: $f["System.State"], category: ($state.category // "-"), color: ($state.color // "b2b2b2"),
           title: $f["System.Title"],
           left: ($f["Microsoft.VSTS.Scheduling.RemainingWork"] | if . == null then "–" else "\(hours)h" end),
+          agent: ((.id | tostring) as $i | if $agent | has($i) then
+            {"󰔠": "󰔠 working" | c("33"), "󰀪": "󰀪 waiting" | c("33;1"), "󰄴": "󰄴 done" | c("32")}[$agent[$i]] // "open"
+            else "" end),
           prs: ($linked | map(
             if .status == "completed" then "✓" | c("35")
             elif .status == "abandoned" then "✗" | c("90")
             elif .isDraft then "○" | c("2")
             elif any(.reviewers[]?; .vote == -10) then "●" | c("31")
             elif any(.reviewers[]?; .vote == -5) then "●" | c("33")
-            else "●" | c("36") end) | join(" ")) }]
+            else "●" | c("36") end)
+            # Padded to 5 columns by glyph width, ignoring the escapes.
+            | join(" ") + " " * ([5 - ([length * 2 - 1, 0] | max), 0] | max)) }]
     | sort_by(.key)[]
     | (.color | rgb) as $rgb
     | [ .id, .url, .type, .pr, .category,
@@ -157,7 +182,7 @@ rows() {
            (.type | pad(6) | c("2")),
            (.title | pad(60)),
            (.left | pad(5)),
-           .prs ] | join("  ")) ]
+           .prs, .agent ] | join("  ")) ]
     | map(tostring) | join("\t")' "$tmp/items.json" >"$tmp/rows"
 
   mv "$tmp/items.json" "$items"
@@ -205,6 +230,41 @@ preview() {
     (($f["Microsoft.VSTS.Common.AcceptanceCriteria"] // "") | text
       | if length > 0 then "", ("Acceptance criteria" | h), .[0:15][] else empty end)
   ' "$items"
+
+  local target
+  target=$(agent_target "$1")
+  if [ -n "$target" ]; then
+    printf '\n\033[1;4mAgent (%s)\033[0m\n' "$target"
+    # -e keeps the agent's own colours; drop lines that are blank once
+    # the escape codes are stripped.
+    tmux capture-pane -p -e -t "$target" |
+      awk '{ t = $0; gsub(/\033\[[0-9;:]*[A-Za-z]/, "", t); if (t ~ /[^[:space:]]/) print }' | tail -15
+  fi
+}
+
+# enter: jump to the item's agent window, else open the work item.
+focus() {
+  local target
+  target=$(agent_target "$1")
+  if [ -n "$target" ]; then tmux switch-client -t "$target"; else open "$2"; fi
+}
+
+# a: jump to the item's agent, or start one in a new window `wi-<id>` of
+# the current session. A failing claude keeps the window open with its
+# exit status.
+start_agent() {
+  local id=$1 type=$2 target skill
+  target=$(agent_target "$id")
+  if [ -n "$target" ]; then
+    tmux switch-client -t "$target"
+    return
+  fi
+  case $type in
+    Bug | "Escaped Defect") skill=/fix-bug-g ;;
+    *) skill=/deliver-feature-g ;;
+  esac
+  tmux new-window -n "wi-$id" -c "$SPRINT_BOARD_REPO" \
+    "claude --name wi-$id '$skill $id' || { s=\$?; printf '\\nclaude exited with status %s. Press Enter to close.\\n' \"\$s\"; read -r _; }"
 }
 
 # t: pick one of the type's states and set it. ADO's refusal (e.g. a
@@ -245,15 +305,16 @@ edit_work() {
 }
 
 # Normal mode's single-key actions.
-keys=j,k,g,G,d,u,q,o,p,t,e,r,v,/
+keys=j,k,g,G,d,u,q,o,p,t,e,a,r,v,/
 
 tui() {
   mkdir -p "$state_dir"
   dashboard_fzf \
-    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter/o work item · p PR · t state · e hours · r refresh · v preview · q quit' \
-    "execute-silent(open {2})" \
+    'j/k move · g/G top/bottom · ^d/^u half page · / search · enter agent or item · o work item · p PR · a start agent · t state · e hours · r refresh · v preview · q quit' \
+    "execute-silent($self _focus {1} {2})+abort" \
     --with-nth=6 \
     --bind "o:execute-silent(open {2})" \
+    --bind "a:execute-silent($self _agent {1} {3})+abort" \
     --bind "p:execute-silent($self _open {4})" \
     --bind "t:execute($self _state {1} {3})+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)" \
     --bind "e:execute($self _work {1})+execute-silent($self _refresh \$FZF_PORT >/dev/null 2>&1 &)"
@@ -268,6 +329,8 @@ case ${1:-} in
   _open) open_urls "${2:?}" ;;
   _state) set_state "${2:?}" "${3:?}" ;;
   _work) edit_work "${2:?}" ;;
+  _focus) focus "${2:?}" "${3:?}" ;;
+  _agent) start_agent "${2:?}" "${3:?}" ;;
   _ticker) ticker "${2:?}" ;;
   _refresh) refresh "${2:?}" || true ;;
   _normal) normal_mode "${2:?}" ;;

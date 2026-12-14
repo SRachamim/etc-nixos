@@ -256,7 +256,10 @@ done; a later follow-up resumes the conversation.
   conversation gets a re-review, typed into it (or deferred while it's busy).
   It skips the reviewing limit and the Slack sources' filters, unignores the
   PR, and lists it like any Slack request (source `slack-link`; pending links
-  in `manual.tsv`).
+  in `manual.tsv`). An added PR is pinned (`pinned.tsv`): nothing prunes it
+  automatically, even when someone in `skipReviewedBy` handles it or it was
+  already merged; it leaves when it merges or is abandoned after you added it,
+  or when you ignore it (`x`).
 - `review-inbox ignore <id>` / `unignore <id>` does the same as `x` / undoes it
   (`~/.local/state/review-inbox/ignored.tsv`).
 - `review-inbox list` shows the PRs with a conversation and their session IDs

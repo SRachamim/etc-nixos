@@ -19,6 +19,7 @@ events=$state_dir/events.tsv
 queue=$state_dir/queue.tsv
 addressed=$state_dir/addressed.tsv
 ignored=$state_dir/ignored.tsv
+pinned=$state_dir/pinned.tsv # PRs added by hand: shown whoever handles them
 polls=$state_dir/polls.tsv
 cache=$state_dir/history.tsv
 refreshing=$state_dir/history.refreshing # PID of the refresh rebuilding the cache
@@ -108,7 +109,7 @@ rows() {
   me=$(ado_me)
   tmp=$(mktemp -d)
   mkdir -p "$tmp/pr" "$tmp/wi"
-  touch "$prs" "$events" "$queue" "$addressed"
+  touch "$prs" "$events" "$queue" "$addressed" "$pinned"
 
   # Only PRs that reached the user through Slack (opened or waiting for a
   # window); ADO is just the detail source.
@@ -160,7 +161,7 @@ rows() {
     --slurpfile all "$tmp/all.json" \
     --rawfile prs "$prs" --rawfile events "$events" \
     --rawfile wi "$tmp/wi.tsv" --rawfile windows "$tmp/windows.tsv" \
-    --rawfile queue "$queue" --rawfile addressed "$addressed" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
+    --rawfile queue "$queue" --rawfile addressed "$addressed" --rawfile pinned "$pinned" --rawfile phases "$tmp/phases.tsv" --rawfile failed "$tmp/failed.txt" '
     def lines($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def link($url; $text): "\u001b]8;;\($url)\u001b\\\($text)\u001b]8;;\u001b\\";
@@ -197,6 +198,7 @@ rows() {
     | (lines($queue) | map({key: .[0], value: true}) | from_entries) as $queued
     | (lines($addressed) | map({key: .[0], value: {epoch: (.[3] | tonumber), arg: .[1], by: .[4]}}) | from_entries) as $handled
     | (lines($phases) | map({key: .[0], value: {cmd: (.[1] // ""), args: (.[2] // ""), review: (.[3] // ""), submitted: (.[4] // "yes"), drafted: (.[5] // "no")}}) | from_entries) as $phase
+    | (lines($pinned) | map({key: .[0], value: (.[1] | tonumber)}) | from_entries) as $pins
     | ($failed | split("\n") | map(select(length > 0) | {key: ., value: true}) | from_entries) as $failedIds
     | $all[0][]
     | (.pullRequestId | tostring) as $id
@@ -234,7 +236,11 @@ rows() {
        else ["commented", "34"] end) as $verdict
     | (if $fixes then ["re-reviewing", "33;1"] else ["reviewing", "33;1"] end) as $reviewing
     | (if $fixes then ["re-reviewed", "35;1"] else ["reviewed", "36;1"] end) as $reviewed
-    | (if ($by | length) > 0 and $vote == 0 and $cmd != "submit-review-g"
+    # Added by hand (review-inbox add): never "by <name>"; merged or
+    # abandoned only when that happened after it was added.
+    | ($pins[$id] // null) as $pin
+    | ((.closedDate // "") | sub("\\.[0-9]+"; "") | if . == "" then 0 else fromdateiso8601 end) as $closed
+    | (if ($by | length) > 0 and $vote == 0 and $pin == null and $cmd != "submit-review-g"
           and $state != "working" and $state != "waiting" then ["by \($by[0])", "90"]
        elif .status == "completed" then ["merged", "35"]
        elif .status == "abandoned" then ["abandoned", "90"]
@@ -253,7 +259,7 @@ rows() {
        elif $vote != 0 then $verdict
        else ["noted", "90"] end) as [$label, $c]
     # Only PRs the user still has to take care of.
-    | select($label | test("^(merged|abandoned|by )") | not)
+    | select(($label | test("^(merged|abandoned|by )") | not) or ($pin != null and $closed <= $pin))
     # Your turn: the review waits for you to triage, draft, submit, answer
     # a prompt or look at a failure, and no agent is working on it.
     | ($state != "working" and ($label | IN("reviewed", "re-reviewed", "drafted", "confirm submit", "needs input", "failed"))) as $yours

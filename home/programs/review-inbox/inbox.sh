@@ -32,6 +32,7 @@ lock=$state_dir/polling      # PID of the running poll
 queue=$state_dir/queue.tsv   # prId TAB prompt argument TAB source: waiting for a free window (last poll)
 addressed=$state_dir/addressed.tsv # prId TAB slack link TAB source TAB epoch TAB reviewer: handled by someone else
 ignored=$state_dir/ignored.tsv     # prId TAB epoch: PRs the user chose to ignore
+pinned=$state_dir/pinned.tsv       # prId TAB epoch: PRs the user added; never pruned automatically
 manual=$state_dir/manual.tsv       # source lines from `add`, until a poll acts on them
 session=$REVIEW_INBOX_SESSION
 export REVIEW_INBOX_STATE_DIR=$state_dir
@@ -291,7 +292,9 @@ slack_text() {
 # Review the PRs a Slack message links to, now: a new review for a PR
 # without a conversation, a follow-up (re-review) for one with. It skips
 # the Slack sources' filters (the user asked for it) and the reviewing
-# limit, unignores the PR, and polls only the added links.
+# limit, unignores the PR, pins it (pinned.tsv: no automatic pruning,
+# such as "handled by" someone else, until you ignore it or it merges),
+# and polls only the added links.
 add_link() {
   local link=$1 channel ts thread text id url kind n=0
   if [[ ! $link =~ /archives/([A-Z0-9]+)/p([0-9]{10})([0-9]{6}) ]]; then
@@ -326,6 +329,8 @@ add_link() {
     awk -F'\t' -v id="$id" -v k="$link" '$1 == id && $5 == k { found = 1 } END { exit !found }' "$manual" ||
       printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$link" "$kind" "$link" >>"$manual"
     unignore_pr "$id" >/dev/null 2>&1
+    awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$pinned" 2>/dev/null ||
+      printf '%s\t%s\n' "$id" "$(date +%s)" >>"$pinned"
     log "added $id ($kind) from $link"
     n=$((n + 1))
   done < <(grep -oE 'https://dev\.azure\.com/[^|>]+/pullrequest/[0-9]+' <<<"$text" |
@@ -373,9 +378,18 @@ open_pr() {
 # stays on disk (`review-inbox open <id>` resumes it). Quiet when there
 # is nothing to do: the history TUI calls it on every refresh.
 prune_pr() {
-  local id=$1 reason=$2
+  local id=$1 reason=$2 pin closed
   mkdir -p "$state_dir"
-  touch "$ignored"
+  touch "$ignored" "$pinned"
+  # A PR the user added (add) stays, whoever handles it; it goes only if
+  # it was merged or abandoned after it was added.
+  pin=$(awk -F'\t' -v id="$id" '$1 == id { e = $2 } END { print e }' "$pinned")
+  if [ -n "$pin" ]; then
+    [[ $reason == "PR "* ]] || return 0
+    closed=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
+      jq -r '.closedDate // "" | sub("\\.[0-9]+"; "") | if . == "" then 0 else fromdateiso8601 end') || return 0
+    [ "$closed" -gt "$pin" ] || return 0
+  fi
   if [[ $reason == "handled by "* ]] &&
     ! awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$ignored"; then
     printf '%s\t%s\n' "$id" "$(date +%s)" >>"$ignored"
@@ -446,6 +460,10 @@ ignore_pr() {
   if [ -f "$queue" ]; then
     # Not $queue.tmp: a running poll writes that one.
     awk -F'\t' -v id="$id" '$1 != id' "$queue" >"$queue.ignore" && mv "$queue.ignore" "$queue"
+  fi
+  # Ignoring wins over adding.
+  if [ -f "$pinned" ]; then
+    awk -F'\t' -v id="$id" '$1 != id' "$pinned" >"$pinned.tmp" && mv "$pinned.tmp" "$pinned"
   fi
   close_windows "$id"
   log "ignored $id"

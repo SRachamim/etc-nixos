@@ -331,7 +331,9 @@ agent's output without touching the mouse.
 Sessions survive a restart. tmux-continuum saves every 10 minutes and restores
 the last save when the tmux server starts, so the first `tmux` after a reboot
 brings back every session, window and pane. Afterwards use `tmux attach`: a bare
-`tmux` adds an empty session that every later save keeps. Panes that ran
+`tmux` adds an empty, numbered session. Saves leave out numbered sessions that
+hold one window of only shells (and the workmux sidebar), unless a client is
+attached, so those don't come back after a restart. Panes that ran
 Claude Code reopen with their own conversation: each save also records which
 session every Claude pane runs (`claude-sessions.tsv` next to the saves), and
 the restore resumes it, falling back to `claude --continue`. If the workmux

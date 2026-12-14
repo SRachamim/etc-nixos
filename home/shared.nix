@@ -30,6 +30,13 @@ let
     text = builtins.readFile ./file/tmux/claude-restore.sh;
   };
 
+  # Keeps empty unnamed sessions out of resurrect saves (see the script).
+  pruneEmptySessions = pkgs.writeShellApplication {
+    name = "prune-empty-sessions";
+    runtimeInputs = with pkgs; [ coreutils gawk config.programs.tmux.package ];
+    text = builtins.readFile ./file/tmux/prune-empty-sessions.sh;
+  };
+
   ctxTool = pkgs.writeShellApplication {
     name = "ctx";
     runtimeInputs = with pkgs; [ azure-cli coreutils git gnugrep gnused ];
@@ -460,6 +467,10 @@ EOF
             # with `claude`.
             set -g @resurrect-processes '"claude->${lib.getExe claudeRestore}"'
             set -g @resurrect-hook-post-save-all "${lib.getExe claudeRestore} save"
+            # Filter the save, not the live server: sessions tmux numbered
+            # itself and left with only a shell are not restored, so they stop
+            # piling up across restarts. Resurrect only drops a stray "0".
+            set -g @resurrect-hook-post-save-layout "${lib.getExe pruneEmptySessions}"
           '';
         }
       ]);

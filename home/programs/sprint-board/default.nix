@@ -11,7 +11,7 @@ let
 
   board = pkgs.writeShellApplication {
     name = "sprint-board";
-    runtimeInputs = with pkgs; [ coreutils curl findutils fzf gawk jq config.programs.tmux.package ];
+    runtimeInputs = with pkgs; [ coreutils curl findutils fzf gawk git jq config.programs.tmux.package ];
     runtimeEnv = {
       SPRINT_BOARD_ADO_ORG = cfg.ado.organization;
       SPRINT_BOARD_ADO_PROJECT = cfg.ado.project;

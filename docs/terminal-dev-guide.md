@@ -118,13 +118,15 @@ its own session.
 
 `Ctrl+b b` (or `sprint-board`) opens an fzf popup over the work items assigned
 to you in the team's current iteration (`programs.sprint-board.team`, default
-`Carbon`), in progress first, then proposed, resolved and completed; states keep
-ADO's colours. The status line shows the sprint, the days left and how many
-items are resolved or done. Columns: state, ID, type, title, remaining hours,
+`Carbon`), in progress first, then proposed, resolved and completed, then by state and
+priority; states keep ADO's colours. The status line shows the sprint, the days left and how many
+items are resolved or done. Columns: state, ID, type, priority (P1 red, P2 yellow), title, remaining hours,
+a green branch mark when `repoPath` has a worktree on the item's branch (any
+`<prefix>/<id>-<slug>`),
 one dot per linked PR (cyan active, yellow waiting for the author, red
 rejected, dim draft, magenta `✓` merged) and the agent working on the item
 (`working`, `waiting`, `done` or `open`). The preview shows work hours, parent,
-tags, children, linked PRs with their votes, the description, the
+tags, children, the worktree's branch and path, linked PRs with their votes, the description, the
 acceptance criteria and the agent's last lines. Keys are the review history's: `j`/`k`, `g`/`G`,
 `^d`/`^u`, `/` search, `v` preview, `r` refresh, `q` quit; `enter` jumps to the
 item's agent (else opens the work item), `o` opens the work item, `p` its PR.

@@ -10,11 +10,14 @@
 # An item's agent is the tmux window `wi-<id>` that `a` opens (claude
 # running /deliver-feature-g, or /fix-bug-g for bugs, in
 # SPRINT_BOARD_REPO), or the workmux window of its worktree, named after
-# the <id>-<slug> branch, which that skill opens.
+# the <id>-<slug> branch, which that skill opens. Its worktree is any of
+# SPRINT_BOARD_REPO's worktrees on such a branch (feature/<id>-<slug>,
+# carbon/task/<id>-<slug>...).
 #
 # Rows are the items assigned to the user (@Me) in SPRINT_BOARD_TEAM's
 # current iteration, in progress first, then proposed, resolved and
-# completed (the states' categories, so custom states sort too). Row
+# completed (the states' categories, so custom states sort too), then by
+# state and priority. Row
 # fields (tab-separated): id, work item URL, type, first linked PR URL or
 # "-", state category, then the visible column.
 
@@ -47,7 +50,7 @@ header() {
     printf '\033[31m○\033[0m no current sprint for team %s' "$team"
   fi
   rows_age
-  printf '\n\033[2m   %-13s  %-6s  %-6s  %-60s  %-5s  %s\033[0m\n' STATE ID TYPE TITLE LEFT "PRS · AGENT"
+  printf '\n\033[2m   %-13s  %-6s  %-6s  %-2s  %-56s  %-5s  %-2s  %s\033[0m\n' STATE ID TYPE PRI TITLE LEFT WT "PRS · AGENT"
 }
 
 # Internal: the windows working on sprint items, <id> TAB <target> TAB
@@ -60,6 +63,21 @@ agent_windows() {
       $2 ~ /^wi-[0-9]+$/ { print substr($2, 4), $1, g, 0; next }
       match($2, /[0-9]+-/) { print substr($2, RSTART, RLENGTH - 1), $1, g, 1 }' |
     sort -t$'\t' -k1,1 -k4,4n | cut -f1-3
+}
+
+# Internal: SPRINT_BOARD_REPO's worktrees on an item's branch, <id> TAB
+# <path> TAB <branch>.
+worktrees() {
+  git -C "$SPRINT_BOARD_REPO" worktree list --porcelain 2>/dev/null |
+    awk -F'\t' -v OFS='\t' '
+      /^worktree / { path = substr($0, 10) }
+      /^branch / {
+        branch = substr($0, 8); sub(/^refs\/heads\//, "", branch)
+        if (match(branch, /(^|\/)[0-9]+-/)) {
+          id = substr(branch, RSTART, RLENGTH); gsub(/[^0-9]/, "", id)
+          print id, path, branch
+        }
+      }'
 }
 
 agent_target() { agent_windows | awk -F'\t' -v id="$1" '$1 == id { t = $2 } END { print t }'; }
@@ -138,13 +156,14 @@ rows() {
       '{items: $mine[0], related: $related[0], prs: $prs[0], states: $states[0]}' >"$tmp/items.json"
   fi
 
-  jq -r --arg org "$org" --rawfile agents <(agent_windows) '
+  jq -r --arg org "$org" --rawfile agents <(agent_windows) --rawfile worktrees <(worktrees) '
     def pad($n): if length > $n then .[0:$n - 1] + "…" else . + (" " * ($n - length)) end;
     def c($code): "\u001b[\($code)m\(.)\u001b[0m";
     def hours: if . == floor then floor else . end;
     def rgb: "38;2;" + ([.[0:2], .[2:4], .[4:6]] | map(ascii_downcase | explode
       | map(if . >= 97 then . - 87 else . - 48 end) | .[0] * 16 + .[1] | tostring) | join(";"));
     .states as $states
+    | ($worktrees | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $wt
     | ($agents | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[2] // "")}) | from_entries) as $agent
     | (.prs | map({key: (.pullRequestId | tostring), value: .}) | from_entries) as $prs
     | {"InProgress": 0, "Proposed": 1, "Resolved": 2, "Completed": 3} as $rank
@@ -153,7 +172,8 @@ rows() {
       | ($s | map(.name) | index($f["System.State"]) // 99) as $order
       | (first($s[] | select(.name == $f["System.State"])) // {}) as $state
       | [.relations[]? | select(.attributes.name == "Pull Request") | .url | split("%2f") | last | $prs[.] // empty] as $linked
-      | { key: [$rank[$state.category] // 9, $order, .id],
+      | ($f["Microsoft.VSTS.Common.Priority"] // 99) as $pri
+      | { key: [$rank[$state.category] // 9, $order, $pri, .id],
           id, type: $f["System.WorkItemType"],
           url: "https://dev.azure.com/\($org)/_workitems/edit/\(.id)",
           pr: ($linked | map(select(.status == "active")) + $linked | first
@@ -161,6 +181,8 @@ rows() {
           glyph: ({"InProgress": "▶", "Proposed": "○", "Resolved": "✓", "Completed": "✔"}[$state.category] // "·"),
           state: $f["System.State"], category: ($state.category // "-"), color: ($state.color // "b2b2b2"),
           title: $f["System.Title"],
+          pri: (if $pri == 99 then "–" | c("2") else "P\($pri)" | c({"1": "31;1", "2": "33"}[$pri | tostring] // "2") end),
+          wt: ((.id | tostring) as $i | if $wt | has($i) then "\ue0a0" | c("32") else " " end),
           left: ($f["Microsoft.VSTS.Scheduling.RemainingWork"] | if . == null then "–" else "\(hours)h" end),
           agent: ((.id | tostring) as $i | if $agent | has($i) then
             {"󰔠": "󰔠 working" | c("33"), "󰀪": "󰀪 waiting" | c("33;1"), "󰄴": "󰄴 done" | c("32")}[$agent[$i]] // "open"
@@ -180,8 +202,10 @@ rows() {
         ([ (.glyph | c($rgb)) + " " + (.state | pad(11) | c($rgb)),
            (.id | tostring | pad(6) | c("1")),
            (.type | pad(6) | c("2")),
-           (.title | pad(60)),
+           .pri + " ",
+           (.title | pad(56)),
            (.left | pad(5)),
+           .wt + " ",
            .prs, .agent ] | join("  ")) ]
     | map(tostring) | join("\t")' "$tmp/items.json" >"$tmp/rows"
 
@@ -232,6 +256,8 @@ preview() {
   ' "$items"
 
   local target
+  worktrees | awk -F'\t' -v id="$1" '$1 == id {
+    printf "\n\033[1;4mWorktree\033[0m\n  \033[36m%s\033[0m\n  \033[2m%s\033[0m\n", $3, $2 }'
   target=$(agent_target "$1")
   if [ -n "$target" ]; then
     printf '\n\033[1;4mAgent (%s)\033[0m\n' "$target"

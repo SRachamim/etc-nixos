@@ -1,5 +1,5 @@
 # sprint-board: an fzf TUI over my work items in the team's current ADO
-# sprint (tmux prefix S), on demand: it refreshes while open and has no
+# sprint (tmux prefix b), on demand: it refreshes while open and has no
 # background poller. Built on the dashboard frame shared with
 # review-inbox's history (../lib).
 { config, pkgs, lib, ... }:
@@ -49,7 +49,7 @@ in
     home.packages = [ board ];
     programs.tmux.extraConfig = ''
       # --- sprint-board ---
-      bind S display-popup -E -w 90% -h 80% "sprint-board"
+      bind b display-popup -E -w 90% -h 80% "sprint-board"
     '';
   };
 }

@@ -116,7 +116,7 @@ its own session.
 
 ### Current sprint (sprint-board)
 
-`Ctrl+b S` (or `sprint-board`) opens an fzf popup over the work items assigned
+`Ctrl+b b` (or `sprint-board`) opens an fzf popup over the work items assigned
 to you in the team's current iteration (`programs.sprint-board.team`, default
 `Carbon`), in progress first, then proposed, resolved and completed; states keep
 ADO's colours. The status line shows the sprint, the days left and how many
@@ -294,7 +294,7 @@ worktree. Set `CTX_BROWSER` to use a browser other than Google Chrome.
 | tmux | `Ctrl+b` prefix, then key | Pane/window/session management |
 | workmux dashboard | `Ctrl+b g`, then its keys | Agent overview (popup) |
 | review-inbox history | `Ctrl+b v`, then its keys | PR review history (popup) |
-| sprint-board | `Ctrl+b S`, then its keys | My current ADO sprint (popup) |
+| sprint-board | `Ctrl+b b`, then its keys | My current ADO sprint (popup) |
 | Neovim | `<leader>*`, `gd`, `Ctrl+w h/j/k/l` | Editor, LSP, Telescope |
 | Claude Code | `/commands`, vim mode in input | Agent chat |
 | TUIs (lazygit, fzf, atuin) | Each app's defaults | Git, search, history |
@@ -346,7 +346,7 @@ keys.
 | `Ctrl+b Ctrl+r` | resurrect | Restore the saved layout |
 | `Ctrl+b g` | workmux | Dashboard popup (all agents, diffs, jump to one) |
 | `Ctrl+b v` | review-inbox | Review history popup (poller status, every reviewed PR, jump to its agent) |
-| `Ctrl+b S` | sprint-board | Current sprint popup (my work items, their PRs and children) |
+| `Ctrl+b b` | sprint-board | Current sprint popup (my work items, their PRs and children) |
 | `Ctrl+b a` | workmux | Jump to the agent that finished or waits for input; repeat to cycle |
 | `Ctrl+b A` | workmux | Toggle between the current and the previous agent |
 | `Ctrl+b Ctrl+t` | workmux | Toggle the agent status sidebar |

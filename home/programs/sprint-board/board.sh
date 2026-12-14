@@ -1,5 +1,5 @@
 # sprint-board: an fzf TUI over the user's work items in their team's
-# current sprint (tmux: prefix S). Same frame as review-inbox's history
+# current sprint (tmux: prefix b). Same frame as review-inbox's history
 # (../lib/fzf-dashboard.sh).
 #
 #   sprint-board                  the TUI

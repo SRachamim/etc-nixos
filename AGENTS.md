@@ -30,6 +30,7 @@ The `block-imperative-changes` hook (`home/file/agents/hooks/`) blocks these com
 | tmux shell aliases | `home/shared.nix` (programs.tmux, programs.zsh) |
 | workmux (config, hooks, skills, tmux keys) | `home/programs/workmux/` (binary: `modules/darwin/homebrew.nix`) |
 | Pull-based PR review intake (sources, poll schedule) | `home/programs/review-inbox/` (agent prompt: `home/file/agents/skills/workflows/prepare-review-g/`) |
+| Shell helpers shared by the fzf dashboards (ADO calls, fzf frame) | `home/programs/lib/` |
 | Agent artifacts (skills, subagents, rules) | `home/file/agents/` |
 | Agent subagents, hooks, output styles | `home/file/agents/{subagents,hooks,output-styles}/` (rendered per agent by `home/programs/agents/`) |
 | Claude Code settings (`~/.claude/settings.json`) | `home/file/claude/settings.json` (base) + `programs.claude-code.settings` contributions |

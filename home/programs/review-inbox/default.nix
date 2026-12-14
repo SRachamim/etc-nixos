@@ -12,8 +12,9 @@ let
   cfg = config.programs.review-inbox;
   inherit (lib) mkOption types;
 
-  # Shared helpers prepended to a script: ado.sh (ADO calls and the
-  # handled-by-someone-else rule) for every command and source, and
+  # Shared helpers prepended to a script: ../lib/ado.sh (ADO calls, shared
+  # with the other dashboards) and ado.sh (the handled-by-someone-else
+  # rule) for every command and source, and
   # claude-sessions.sh (finding PR conversations) for the two commands.
   withLibs = libs: file: lib.concatMapStrings (l: builtins.readFile l + "\n") libs + builtins.readFile file;
 
@@ -23,7 +24,7 @@ let
     runtimeEnv = env;
     # Sources read tokens from ~/.secrets at runtime.
     excludeShellChecks = [ "SC1090" ];
-    text = withLibs [ ./ado.sh ] ./sources/${name}.sh;
+    text = withLibs [ ../lib/ado.sh ./ado.sh ] ./sources/${name}.sh;
   };
 
   # A login shell's PATH. launchd's lacks ~/.local/bin, where the native
@@ -77,7 +78,7 @@ let
     };
     # inbox.sh sources ~/.secrets for the ADO token (closing finished PRs).
     excludeShellChecks = [ "SC1090" ];
-    text = withLibs [ ./ado.sh ./claude-sessions.sh ] ./inbox.sh;
+    text = withLibs [ ../lib/ado.sh ./ado.sh ./claude-sessions.sh ] ./inbox.sh;
   };
   history = pkgs.writeShellApplication {
     name = "review-inbox-history";
@@ -96,7 +97,7 @@ let
     };
     # history.sh sources ~/.secrets for the ADO token.
     excludeShellChecks = [ "SC1090" ];
-    text = withLibs [ ./ado.sh ./claude-sessions.sh ] ./history.sh;
+    text = withLibs [ ../lib/ado.sh ./ado.sh ./claude-sessions.sh ] ./history.sh;
   };
 in
 {

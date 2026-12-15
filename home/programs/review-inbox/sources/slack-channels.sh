@@ -3,6 +3,10 @@
 # last successful poll (lookback), sent by others, for active PRs that
 # require REVIEW_INBOX_REQUIRED_TEAM (an ADO reviewer group the user
 # reviews for) and still wait for the user's vote.
+# A reply in a PR post's thread that mentions the user asks for the
+# user's review: it counts whatever team the PR requires, unless the user
+# approved it (needs conversations.replies; threads of posts older than
+# the window are not read).
 # PRs the team already approved through another member (team vote >= 5)
 # are dropped; those someone in REVIEW_INBOX_SKIP_REVIEWED_BY voted on or
 # merged, while the user didn't comment, come out as `addressed`
@@ -37,8 +41,13 @@ member_channels() {
 
 channels=$(member_channels)
 
-# <prId> TAB <prUrl> TAB <permalink>, oldest message first so the newest
-# post about a PR wins.
+# [ids, urls] of the PR links in a message's text.
+pr_links='def links: .text | [
+  ([scan("https://dev\\.azure\\.com/[^/|>]+/[^/|>]+/_git/[^/|>]+/pullrequest/([0-9]+)")] | map(.[0])),
+  [scan("https://dev\\.azure\\.com/[^|>]+/pullrequest/[0-9]+")]];'
+
+# <prId> TAB <prUrl> TAB <permalink> TAB post|mention, oldest message
+# first so the newest post or mention about a PR wins.
 requests=$(
   while IFS= read -r name; do
     [ -n "$name" ] || continue
@@ -47,15 +56,27 @@ requests=$(
       echo "review-inbox: not a member of Slack channel #$name" >&2
       continue
     fi
-    slack_history "$id" "$oldest" |
-      jq -r --arg me "$me" --arg ch "$id" --arg ws "$workspace" '
-        .messages[]? | select(.user != $me) | . as $m
-        | .text
-        | [scan("https://dev\\.azure\\.com/[^/|>]+/[^/|>]+/_git/[^/|>]+/pullrequest/([0-9]+)")] as $ids
-        | [scan("https://dev\\.azure\\.com/[^|>]+/pullrequest/[0-9]+")] as $urls
-        | range(0; $urls | length) as $i
-        | [($m.ts | tonumber), $ids[$i][0], $urls[$i], "\($ws)archives/\($ch)/p\($m.ts | sub("\\."; ""))"]
-        | @tsv'
+    history=$(slack_history "$id" "$oldest")
+    jq -r --arg me "$me" --arg ch "$id" --arg ws "$workspace" "$pr_links"'
+      .messages[]? | select(.user != $me) | . as $m
+      | links as [$ids, $urls]
+      | range(0; $urls | length) as $i
+      | [($m.ts | tonumber), $ids[$i], $urls[$i], "\($ws)archives/\($ch)/p\($m.ts | sub("\\."; ""))", "post"]
+      | @tsv' <<<"$history"
+    # Mentions of the user in the threads of PR posts.
+    jq -r --argjson oldest "$oldest" '.messages[]? | select(.text | test("pullrequest/[0-9]"))
+      | select((.latest_reply // "0" | tonumber) >= $oldest) | .ts' <<<"$history" |
+      while read -r root; do
+        slack -G https://slack.com/api/conversations.replies \
+          --data-urlencode "channel=$id" --data-urlencode "ts=$root" --data-urlencode limit=200 |
+          jq -r --arg me "$me" --arg ch "$id" --arg ws "$workspace" --argjson oldest "$oldest" "$pr_links"'
+            .messages as $all | ($all[0] | links) as [$ids, $urls]
+            | $all[1:][] | select(.user != $me and (.text | contains("<@\($me)>")) and (.ts | tonumber) >= $oldest)
+            | . as $m | range(0; $urls | length) as $i
+            | [($m.ts | tonumber), $ids[$i], $urls[$i],
+               "\($ws)archives/\($ch)/p\($m.ts | sub("\\."; ""))?thread_ts=\($all[0].ts)&cid=\($ch)", "mention"]
+            | @tsv' || true
+      done
   done <<<"$REVIEW_INBOX_SLACK_CHANNELS" |
     sort -t$'\t' -k1,1n | cut -f2- |
     awk -F'\t' '{ last[$1] = $0 } END { for (id in last) print last[id] }'
@@ -65,13 +86,15 @@ requests=$(
 
 me_ado=$(ado_me)
 
-while IFS=$'\t' read -r id url permalink; do
+while IFS=$'\t' read -r id url permalink via; do
   pr=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1") || continue
   by=$(handled_by_other <<<"$pr")
-  wanted=$(jq -r --arg me "$me_ado" --arg team "$REVIEW_INBOX_REQUIRED_TEAM" --arg by "$by" '
+  wanted=$(jq -r --arg me "$me_ado" --arg via "$via" --arg team "$REVIEW_INBOX_REQUIRED_TEAM" --arg by "$by" '
       ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
       | [.reviewers[]? | select((.displayName | split("\\") | last) == $team and .isRequired)] as $teams
-      | if .createdBy.id == $me or $vote != 0 or ($teams | length) == 0 then "no"
+      | if .createdBy.id == $me then "no"
+        elif $via == "mention" then (if .status == "active" and $vote != 10 then "yes" else "no" end)
+        elif $vote != 0 or ($teams | length) == 0 then "no"
         elif $by != "" then "addressed:\($by)"
         elif .status == "active" and (.isDraft | not) and ($teams | all(.vote < 5)) then "yes"
         else "no" end' <<<"$pr") || continue

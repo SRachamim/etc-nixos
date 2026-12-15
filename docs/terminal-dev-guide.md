@@ -163,13 +163,15 @@ in a window of the same name in the `reviews` tmux session, and feeds it
 reviewing the PR (a running one named `review-<PR id>`, or a transcript from the
 last `followUpDays` with that name or a review command on the PR or its Slack
 link), such as one you started yourself, and adopts it instead of duplicating it.
+A re-review request for such a PR is then typed into the adopted conversation.
 
 
 - **Review requests**: Slack DMs and mentions from the last `maxAgeDays` that
   link an active ADO PR still waiting for your vote; and PR links posted by
   others in `channels.names` (#help-cinfra, #team-cinfra, #team-carbon,
   #full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
-  and no other member approved for the team yet. PRs that didn't reach you
+  and no other member approved for the team yet. A reply that mentions you in
+  the thread of such a post asks for your review whatever team the PR requires. PRs that didn't reach you
   through Slack (plain ADO reviewer assignments) are ignored, and so are PRs
   someone in `skipReviewedBy` (Gilad Dayagi) already started reviewing (voted on,
   commented on or merged), unless you voted or commented on them first: once you're involved, the PR stays yours.
@@ -264,6 +266,7 @@ done; a later follow-up resumes the conversation.
   A thread reply without a PR link uses its thread's first message. A PR
   without a conversation gets a new `review-<id>` window; one with a
   conversation gets a re-review, typed into it (or deferred while it's busy).
+  Adding a link again acts again, for every PR it links to.
   It skips the reviewing limit and the Slack sources' filters, unignores the
   PR, and lists it like any Slack request (source `slack-link`; pending links
   in `manual.tsv`). An added PR is pinned (`pinned.tsv`): nothing prunes it

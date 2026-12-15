@@ -105,7 +105,9 @@ plan() {
       $4 == "addressed" { if (!($1 in sid)) print "addressed", $1, ($3 != "" ? $3 : $2), $5, $6, "-"; acted[$1]; next }
       {
         arg = ($3 != "" ? $3 : $2)
-        print ($1 in sid ? "follow" : "new"), $1, arg, $5, $6, ($1 in sid ? sid[$1] : "-")
+        # renew: a re-review of an untracked PR, whose conversation may
+        # exist already (one the user started).
+        print ($1 in sid ? "follow" : ($4 == "fixes" ? "renew" : "new")), $1, arg, $5, $6, ($1 in sid ? sid[$1] : "-")
         acted[$1]
       }'
 }
@@ -214,6 +216,17 @@ poll() {
     name=review-$id
     prompt="/prepare-review-g $arg"
     now=$(date +%s)
+    # A re-review of a conversation started elsewhere: track it, then
+    # follow up in it, since adopting alone would drop the request.
+    if [ "$action" = renew ]; then
+      action=new
+      sid=$(find_conversation "$id" "$arg")
+      if [ -n "$sid" ]; then
+        printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$sid" "$src" "$now" "$arg" >>"$prs"
+        log "adopt $name from $src to re-review it"
+        action=follow
+      fi
+    fi
     case $action in
       mark) ;;
       addressed)
@@ -326,8 +339,10 @@ add_link() {
     [ -n "$id" ] || continue
     kind=review
     ! awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$prs" || kind=fixes
-    awk -F'\t' -v id="$id" -v k="$link" '$1 == id && $5 == k { found = 1 } END { exit !found }' "$manual" ||
-      printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$link" "$kind" "$link" >>"$manual"
+    # Its own event key, so adding a link already acted on (say, a
+    # re-review adopted without a follow-up) acts again.
+    awk -F'\t' -v id="$id" -v l="$link" '$1 == id && $3 == l { found = 1 } END { exit !found }' "$manual" ||
+      printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$url" "$link" "$kind" "$link#added-$(date +%s)" >>"$manual"
     unignore_pr "$id" >/dev/null 2>&1
     awk -F'\t' -v id="$id" '$1 == id { found = 1 } END { exit !found }' "$pinned" 2>/dev/null ||
       printf '%s\t%s\n' "$id" "$(date +%s)" >>"$pinned"

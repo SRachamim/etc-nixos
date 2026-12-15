@@ -4,6 +4,7 @@
 # thread on every round, so the author's next reply there marks a new
 # round. Watched threads:
 #   - the Slack requests review-inbox opened (prs.tsv; channels:history)
+#   - the threads later requests or follow-ups came from (events.tsv)
 #   - thread replies of the user that link a PR (needs search:read)
 # Follow-ups for PRs that are closed or that the user approved are dropped.
 # Prints the review-inbox source contract:
@@ -22,17 +23,20 @@ since=$(lookback $((REVIEW_INBOX_FOLLOW_UP_DAYS * 86400)))
 
 # <prId> TAB <channel> TAB <threadTs> for every watched thread.
 threads() {
-  local prs=$REVIEW_INBOX_STATE_DIR/prs.tsv
-  if [ -s "$prs" ]; then
-    awk -F'\t' -v OFS='\t' -v since="$since" '
-      $4 >= since && match($5, /\/archives\/[A-Z0-9]+\/p[0-9]+/) {
-        split(substr($5, RSTART, RLENGTH), p, "/")
-        ts = substr(p[4], 2)
-        root = ($5 ~ /thread_ts=/) ? gensub(/.*thread_ts=([0-9.]+).*/, "\\1", 1, $5) \
-          : substr(ts, 1, length(ts) - 6) "." substr(ts, length(ts) - 5)
-        print $1, p[3], root
-      }' "$prs"
-  fi
+  # prs.tsv: prId, sid, source, epoch, link. events.tsv: prId, key, epoch,
+  # action; a link key is a thread a request or follow-up came from.
+  local state=$REVIEW_INBOX_STATE_DIR
+  touch "$state/prs.tsv" "$state/events.tsv"
+  awk -F'\t' -v OFS='\t' -v since="$since" '
+    FILENAME ~ /prs\.tsv$/ { at = $4; link = $5 }
+    FILENAME ~ /events\.tsv$/ { at = $3; link = $2 }
+    at >= since && match(link, /\/archives\/[A-Z0-9]+\/p[0-9]+/) {
+      split(substr(link, RSTART, RLENGTH), p, "/")
+      ts = substr(p[4], 2)
+      root = (link ~ /thread_ts=/) ? gensub(/.*thread_ts=([0-9.]+).*/, "\\1", 1, link) \
+        : substr(ts, 1, length(ts) - 6) "." substr(ts, length(ts) - 5)
+      print $1, p[3], root
+    }' "$state/prs.tsv" "$state/events.tsv"
 
   local result
   result=$(slack -G https://slack.com/api/search.messages \

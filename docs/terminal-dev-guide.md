@@ -379,7 +379,9 @@ agent's output without touching the mouse.
 
 Sessions survive a restart. tmux-continuum saves every 10 minutes and restores
 the last save when the tmux server starts, so the first `tmux` after a reboot
-brings back every session, window and pane. Afterwards use `tmux attach`: a bare
+brings back every session, window and pane. If it comes up empty anyway, press
+`Ctrl+b Ctrl+r` before the next autosave replaces `last` with the empty state;
+older saves stay in `~/.local/share/tmux/resurrect/`. Afterwards use `tmux attach`: a bare
 `tmux` adds an empty, numbered session. Saves leave out numbered sessions that
 hold one window of only shells (and the workmux sidebar), unless a client is
 attached, so those don't come back after a restart. Panes that ran

@@ -556,6 +556,10 @@ EOF
         # No @continuum-boot: it writes a LaunchAgent imperatively.
         set -g @continuum-restore "on"
         set -g @continuum-save-interval "10"
+        # continuum restores only if it loads within this many seconds of the
+        # server starting (default 10). Right after a reboot, loading this
+        # config took 10s and the restore was skipped, leaving an empty server.
+        set -g @continuum-restore-max-delay "120"
         run-shell ${pkgs.tmuxPlugins.continuum.rtp}
       '';
     };

@@ -222,7 +222,7 @@ rows() {
     #   reviewed     review done: triage and/or draft (also while triaging)
     #   drafting…    /draft-review-g running
     #   drafted      /draft-review-g done: submit it
-    #   no changes   a re-review drafted nothing to post (not yours)
+    # A re-review that drafted nothing to post keeps the last verdict.
     #   submitting…  /submit-review-g running
     #   confirm submit  /submit-review-g waits for your yes
     #   <verdict>    submitted: approved, approved w/ sugg, commented,
@@ -256,8 +256,9 @@ rows() {
        elif $cmd == "triage-finding-g" then $reviewed
        # A re-review by /prepare-review-g drafts the follow-up too.
        elif $cmd == "prepare-review-g" and $state != "working" and $phase[$id].drafted == "yes" then ["drafted", "32;1"]
-       # ... unless that draft has nothing to post: nothing for the user.
-       elif $cmd == "prepare-review-g" and $state != "working" and $phase[$id].drafted == "empty" then ["no changes", "90"]
+       # ... unless that draft has nothing to post: the round changed
+       # nothing, so the verdict of the last submit stands.
+       elif $cmd == "prepare-review-g" and $state != "working" and $phase[$id].drafted == "empty" then $verdict
        elif $cmd != "" then (if $state == "working" then $reviewing else $reviewed end)
        # No pipeline command in the conversation: a vote cast in ADO
        # directly, else nothing yet.

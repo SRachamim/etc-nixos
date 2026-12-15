@@ -125,13 +125,14 @@ rows() {
 
   # <prId> TAB <last pipeline command> TAB <its arguments> TAB <first or
   # fixes: which review round> TAB <yes/no: the last submit confirmed>
-  # TAB <yes/no: the last /prepare-review-g drafted too>, from the
+  # TAB <yes/empty/no: the last /prepare-review-g drafted too, and
+  # whether that draft has anything to post>, from the
   # transcript.
   awk -F'\t' '$3 ~ /^slack/ { print $1, $2 }' "$prs" |
     while read -r id sid; do
-      submitted=yes drafted=no
+      submitted=yes
       submit_answered "$sid" || submitted=no
-      auto_drafted "$sid" && drafted=yes
+      drafted=$(draft_state "$sid")
       printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$(last_command "$sid")" "$(review_round "$sid")" "$submitted" "$drafted"
     done >"$tmp/phases.tsv"
 
@@ -221,6 +222,7 @@ rows() {
     #   reviewed     review done: triage and/or draft (also while triaging)
     #   drafting…    /draft-review-g running
     #   drafted      /draft-review-g done: submit it
+    #   no changes   a re-review drafted nothing to post (not yours)
     #   submitting…  /submit-review-g running
     #   confirm submit  /submit-review-g waits for your yes
     #   <verdict>    submitted: approved, approved w/ sugg, commented,
@@ -254,6 +256,8 @@ rows() {
        elif $cmd == "triage-finding-g" then $reviewed
        # A re-review by /prepare-review-g drafts the follow-up too.
        elif $cmd == "prepare-review-g" and $state != "working" and $phase[$id].drafted == "yes" then ["drafted", "32;1"]
+       # ... unless that draft has nothing to post: nothing for the user.
+       elif $cmd == "prepare-review-g" and $state != "working" and $phase[$id].drafted == "empty" then ["no changes", "90"]
        elif $cmd != "" then (if $state == "working" then $reviewing else $reviewed end)
        # No pipeline command in the conversation: a vote cast in ADO
        # directly, else nothing yet.

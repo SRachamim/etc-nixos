@@ -45,6 +45,12 @@ Resolve the PR from the input. Then:
 Next: check the draft, add notes with /triage-finding-g <note> and /draft-review-g again if needed, then /submit-review-g <verdict>.
 ```
 
+When the draft has nothing to post (no thread status changes, replies or new threads, e.g. the author pushed nothing and answered nothing), end with this line instead, so review-inbox doesn't list the round as waiting for the user:
+
+```
+Nothing to submit this round: <reason>.
+```
+
 Then go to step 4.
 
 ### 3. Stop for manual triage

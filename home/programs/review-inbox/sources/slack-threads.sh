@@ -6,7 +6,11 @@
 #   - the Slack requests review-inbox opened (prs.tsv; channels:history)
 #   - the threads later requests or follow-ups came from (events.tsv)
 #   - thread replies of the user that link a PR (needs search:read)
-# Follow-ups for PRs that are closed or that the user approved are dropped.
+# Follow-ups for PRs that are closed or that the user approved are dropped,
+# and so are replies with nothing new to review ("Thanks"): the PR must
+# have a push or a comment by its author after the user's last reply.
+# Such a reply is checked again on later polls, so a push after it still
+# starts the round.
 # Prints the review-inbox source contract:
 #   <prId> TAB <prUrl> TAB <slackLink> TAB fixes TAB <eventKey>
 
@@ -54,7 +58,8 @@ threads() {
     | @tsv' <<<"$result"
 }
 
-# The thread author's newest reply after the user's last reply, if any.
+# The thread author's newest reply after the user's last reply, if any:
+# <reply ts> TAB <the user's last reply, epoch seconds>.
 author_reply() {
   slack -G https://slack.com/api/conversations.replies \
     --data-urlencode "channel=$1" --data-urlencode "ts=$2" --data-urlencode limit=200 |
@@ -63,21 +68,38 @@ author_reply() {
       | ([$m[] | select(.user == $me) | .ts | tonumber] | max // 0) as $mine
       | select($mine > 0 and $author != $me)
       | [$m[1:][] | select(.user == $author and (.ts | tonumber) > $mine)]
-      | last // empty | .ts'
+      | last // empty | "\(.ts)\t\($mine | floor)"'
 }
 
 me_ado=$(ado_me)
 
+# Whether PR <json> got a push, or a comment by its author, after epoch
+# <since>. An unreadable list counts as activity, so a network error never
+# drops a follow-up.
+pr_activity_since() {
+  local pr=$1 since=$2 base pushes threads
+  base="https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/repositories/$(jq -r .repository.id <<<"$pr")/pullRequests/$(jq -r .pullRequestId <<<"$pr")"
+  pushes=$(ado "$base/iterations?api-version=7.1") || return 0
+  threads=$(ado "$base/threads?api-version=7.1") || return 0
+  jq -e -n --argjson since "$since" --argjson pushes "$pushes" --argjson threads "$threads" --argjson pr "$pr" '
+    def epoch: sub("\\.[0-9]+"; "") | sub("Z$"; "") + "Z" | fromdateiso8601;
+    any($pushes.value[]?; .createdDate | epoch > $since)
+    or any($threads.value[]?.comments[]?; .commentType != "system"
+      and .author.id == $pr.createdBy.id and (.publishedDate | epoch > $since))' >/dev/null
+}
+
 threads | awk -F'\t' 'NF == 3 && !seen[$2 FS $3]++' |
   while IFS=$'\t' read -r id channel root; do
-    reply=$(author_reply "$channel" "$root") || continue
-    [ -n "$reply" ] || continue
-    url=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1" |
-      jq -r --arg me "$me_ado" '
+    found=$(author_reply "$channel" "$root") || continue
+    [ -n "$found" ] || continue
+    IFS=$'\t' read -r reply mine <<<"$found"
+    pr=$(ado "https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/_apis/git/pullrequests/$id?api-version=7.1") || continue
+    url=$(jq -r --arg me "$me_ado" '
         ([.reviewers[]? | select(.id == $me) | .vote] | first // 0) as $vote
         | select(.status == "active" and .createdBy.id != $me and $vote != 10)
-        | "https://dev.azure.com/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\(.pullRequestId)"') || continue
+        | "https://dev.azure.com/\(.repository.project.name)/_git/\(.repository.name)/pullrequest/\(.pullRequestId)"' <<<"$pr") || continue
     [ -n "$url" ] || continue
+    pr_activity_since "$pr" "$mine" || continue
     url=${url/https:\/\/dev.azure.com\//https://dev.azure.com/$REVIEW_INBOX_ADO_ORG/}
     link="${workspace}archives/$channel/p${reply/./}?thread_ts=$root&cid=$channel"
     printf '%s\t%s\t%s\tfixes\tslack-reply:%s:%s\n' "$id" "$url" "$link" "$channel" "$reply"

@@ -181,7 +181,9 @@ link), such as one you started yourself, and adopts it instead of duplicating it
   resumes one.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
   fixed, addressed or is ready for re-review; and the thread author's reply after
-  your last reply in a review thread (within `followUpDays`). The prompt is typed
+  your last reply in a review thread (within `followUpDays`), once the PR has a
+  push or a comment by its author after your reply (a bare "Thanks" waits for
+  one; later polls check it again). The prompt is typed
   into the pane running the PR's conversation, wherever it is, once it's idle
   (deferred to a later poll while it's busy), or resumes the conversation in a
   new window when nothing runs it, so `/review-pr-fixes-g` runs where the first

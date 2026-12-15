@@ -49,7 +49,7 @@ in
 
     statusRefresh = mkOption {
       type = types.ints.positive;
-      default = 300;
+      default = 600;
       description = "Seconds after which the tmux status segment rebuilds the board's rows in the background, so its count stays current while the board is closed (only while a tmux server runs).";
     };
 

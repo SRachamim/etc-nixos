@@ -125,7 +125,7 @@ items are resolved or done, and how many nothing blocks you on (`▶ N
 unblocked`). The tmux status bar shows the same count (`▶ 6 sprint`, nothing
 at 0; click it to open the board), and a sound plays when it changes: Ping when
 an item becomes workable, Bottle when one stops. While a tmux server runs, the
-status bar rebuilds rows older than 5 minutes in the background
+status bar rebuilds rows older than 10 minutes (review-inbox's poll interval) in the background
 (`programs.sprint-board.statusRefresh`), so the count stays current with the
 board closed. NEXT says what an item waits for, with `▶` when it's on you:
 `▶ triage` (New, ReOpened), `▶ ready` (proposed, every predecessor done),

@@ -169,9 +169,11 @@ A re-review request for such a PR is then typed into the adopted conversation.
 - **Review requests**: Slack DMs and mentions from the last `maxAgeDays` that
   link an active ADO PR still waiting for your vote; and PR links posted by
   others in `channels.names` (#help-cinfra, #team-cinfra, #team-carbon,
-  #full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
-  and no other member approved for the team yet. A reply that mentions you in
-  the thread of such a post asks for your review whatever team the PR requires. PRs that didn't reach you
+  #full-stack, #help-full-stack) when the PR requires `channels.requiredTeam` (Reviewers - CInfra)
+  and no other member approved for the team yet. In the threads of PR posts
+  from the last `followUpDays`, whatever team the PR requires, a reply that
+  mentions you asks for your review, and the poster's reply after yours
+  ("please review again") asks for a re-review. PRs that didn't reach you
   through Slack (plain ADO reviewer assignments) are ignored, and so are PRs
   someone in `skipReviewedBy` (Gilad Dayagi) already started reviewing (voted on,
   commented on or merged), unless you voted or commented on them first: once you're involved, the PR stays yours.
@@ -183,7 +185,7 @@ A re-review request for such a PR is then typed into the adopted conversation.
   resumes one.
 - **Fixes addressed**: Slack DMs and mentions that link a PR and say it was
   fixed, addressed or is ready for re-review; and the thread author's reply after
-  your last reply in a review thread (within `followUpDays`), once the PR has a
+  your last reply in a review thread (started within `followUpDays`, 30), once the PR has a
   push or a comment by its author after your reply (a bare "Thanks" waits for
   one; later polls check it again). The prompt is typed
   into the pane running the PR's conversation, wherever it is, once it's idle

@@ -54,6 +54,7 @@ let
       REVIEW_INBOX_MAX_AGE_DAYS = toString cfg.maxAgeDays;
       REVIEW_INBOX_SLACK_CHANNELS = lib.concatStringsSep "\n" cfg.channels.names;
       REVIEW_INBOX_REQUIRED_TEAM = cfg.channels.requiredTeam;
+      REVIEW_INBOX_FOLLOW_UP_DAYS = toString cfg.followUpDays;
     };
     slack-threads = source "slack-threads" (with pkgs; [ coreutils curl gawk jq ]) {
       REVIEW_INBOX_ADO_ORG = cfg.ado.organization;
@@ -118,7 +119,7 @@ in
     channels = {
       names = mkOption {
         type = types.listOf types.str;
-        default = [ "help-cinfra" "team-cinfra" "team-carbon" "full-stack" ];
+        default = [ "help-cinfra" "team-cinfra" "team-carbon" "full-stack" "help-full-stack" ];
         description = "Slack channels whose PR posts count as review requests when the PR requires `requiredTeam`.";
       };
       requiredTeam = mkOption {
@@ -142,8 +143,8 @@ in
 
     followUpDays = mkOption {
       type = types.ints.positive;
-      default = 14;
-      description = "Watch review threads this many days back for the author's follow-up replies, counted from the source's last successful poll.";
+      default = 30;
+      description = "Watch review threads started this many days back for the author's follow-up replies, counted from the source's last successful poll. Reviews often run past two weeks.";
     };
 
     maxOpen = mkOption {

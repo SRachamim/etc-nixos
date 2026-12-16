@@ -12,6 +12,8 @@
       show-recents = false;
       tilesize = 36;
     };
+    # Turn off "Displays have separate Spaces", as AeroSpace recommends for monitor changes
+    spaces.spans-displays = true;
     finder = {
       AppleShowAllExtensions = true;
       AppleShowAllFiles = true;

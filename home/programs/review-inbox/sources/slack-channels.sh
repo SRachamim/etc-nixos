@@ -6,7 +6,11 @@
 # Replies in the threads of PR posts from the last
 # REVIEW_INBOX_FOLLOW_UP_DAYS count whatever team the PR requires, unless
 # the PR is closed or the user approved it (needs conversations.replies):
-#   - a reply that mentions the user is a `review` request
+#   - a reply that mentions the user is a `fixes` event keyed by its
+#     link: it opens a review of an untracked PR, and follows up in the
+#     conversation of a tracked one ("@you fixed, another look?"); the
+#     mention that opened a review keeps its key, so it never repeats,
+#     and one the user replied to after is answered already
 #   - the poster's reply after the user's last reply ("please review
 #     again") is a `fixes` follow-up (eventKey slack-reply:<ch>:<ts>, as
 #     slack-threads prints it)
@@ -78,7 +82,7 @@ requests=$(
             .messages as $all | $all[0] as $post | ($post | links) as [$ids, $urls]
             | ([$all[] | select(.user == $me) | .ts | tonumber] | max // 0) as $mine
             | [$all[1:][] | select(.user != $me and (.ts | tonumber) >= $oldest)] as $new
-            | ( ($new[] | select(.text | contains("<@\($me)>")) | [., "mention"]),
+            | ( ($new[] | select((.text | contains("<@\($me)>")) and (.ts | tonumber) > $mine) | [., "mention"]),
                 ([$new[] | select($mine > 0 and $post.user != $me and .user == $post.user and (.ts | tonumber) > $mine)]
                  | last // empty | [., "reply:\($ch):\(.ts)"]) ) as [$m, $via]
             | range(0; $urls | length) as $i
@@ -103,13 +107,14 @@ while IFS=$'\t' read -r id url permalink via; do
       | [.reviewers[]? | select((.displayName | split("\\") | last) == $team and .isRequired)] as $teams
       | if .createdBy.id == $me then "no"
         elif $via != "post" then (if .status != "active" or $vote == 10 then "no"
-          elif $via == "mention" then "yes" else "fixes" end)
+          elif $via == "mention" then "mention" else "fixes" end)
         elif $vote != 0 or ($teams | length) == 0 then "no"
         elif $by != "" then "addressed:\($by)"
         elif .status == "active" and (.isDraft | not) and ($teams | all(.vote < 5)) then "yes"
         else "no" end' <<<"$pr") || continue
   case $wanted in
     yes) printf '%s\t%s\t%s\treview\t%s\n' "$id" "$url" "$permalink" "$permalink" ;;
+    mention) printf '%s\t%s\t%s\tfixes\t%s\n' "$id" "$url" "$permalink" "$permalink" ;;
     fixes) printf '%s\t%s\t%s\tfixes\tslack-%s\n' "$id" "$url" "$permalink" "$via" ;;
     addressed:*) printf '%s\t%s\t%s\taddressed\t%s\n' "$id" "$url" "$permalink" "${wanted#addressed:}" ;;
   esac
